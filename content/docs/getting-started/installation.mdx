@@ -44,7 +44,7 @@ Under **Services (PM2)**, these four core services must be `online`: `scheduler`
 
 Then check that Dashboard's login page loads at the address you set up:
 
-- **With a domain (Caddy):** open `https://<your-domain>/dashboard/`, or `http://<address>:3800/dashboard/` for a local or private address. Check this URL even if init printed a different one: if the Caddy route could not be registered, init still finishes and prints the local address instead.
+- **With a domain (Caddy):** open `https://<your-domain>/dashboard/` (or `http://<your-domain>/dashboard/` if you chose plain HTTP with `--no-https`), or `http://<address>:3800/dashboard/` for a local or private address. Check this URL even if init printed a different one: if the Caddy route could not be registered, init still finishes and prints the local address instead.
 - **Local only (no Caddy):** on the machine itself, with the default port:
 
 ```bash

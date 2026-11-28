@@ -44,7 +44,7 @@ zylos status
 
 然后确认 Dashboard 登录页能在你配置的地址打开：
 
-- **配置了域名（Caddy）：** 打开 `https://<你的域名>/dashboard/`；本地或内网地址则是 `http://<地址>:3800/dashboard/`。即使 init 打印的是别的地址，也要检查这个地址：如果 Caddy 路由没能注册，init 仍会正常结束，只是改为打印本机地址。
+- **配置了域名（Caddy）：** 打开 `https://<你的域名>/dashboard/`（如果用 `--no-https` 选择了普通 HTTP，则是 `http://<你的域名>/dashboard/`）；本地或内网地址则是 `http://<地址>:3800/dashboard/`。即使 init 打印的是别的地址，也要检查这个地址：如果 Caddy 路由没能注册，init 仍会正常结束，只是改为打印本机地址。
 - **仅本机访问（没有 Caddy）：** 在本机上、使用默认端口时：
 
 ```bash
