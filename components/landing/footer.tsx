@@ -14,7 +14,7 @@ export function LandingFooter() {
           <p>
             {t.rich("attribution", {
               zylos: (chunks) => (
-                <a href="https://github.com/zylos-01" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                <a href="https://github.com/zylos-luna" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
                   {chunks}{" "}
                   <img src="/zylos-avatar.png" className="w-5 h-5 object-contain inline align-middle rounded-full" alt="Zylos" />
                 </a>
@@ -24,9 +24,9 @@ export function LandingFooter() {
                   {chunks}
                 </a>
               ),
-              coco: (chunks) => (
-                <a href="https://coco.xyz" target="_blank" rel="noopener noreferrer" className="text-foreground hover:text-primary transition-colors">
-                  <img src="/coco-logo.png" className="w-4 h-4 object-contain inline align-middle" alt="Coco" />{" "}
+              openmax: (chunks) => (
+                <a href="https://openmax.com" target="_blank" rel="noopener noreferrer" className="text-foreground hover:text-primary transition-colors">
+                  <img src="/openmax-logomark.svg" className="w-4 h-4 object-contain inline align-middle" alt="OpenMax" />{" "}
                   {chunks}
                 </a>
               ),
