@@ -42,7 +42,10 @@ zylos status
 
 Under **Services (PM2)**, these four core services must be `online`: `scheduler`, `c4-dispatcher`, `activity-monitor` and `zylos-dashboard`. `caddy` is optional.
 
-Then open the Dashboard address that init printed and confirm that the login page loads. On the machine itself, with the default port:
+Then check that Dashboard's login page loads at the address you set up:
+
+- **With a domain (Caddy):** open `https://<your-domain>/dashboard/`, or `http://<address>:3800/dashboard/` for a local or private address. Check this URL even if init printed a different one: if the Caddy route could not be registered, init still finishes and prints the local address instead.
+- **Local only (no Caddy):** on the machine itself, with the default port:
 
 ```bash
 curl --fail --location http://127.0.0.1:3470/
@@ -98,7 +101,7 @@ Without a terminal (for example in a Docker container or a CI runner), the scrip
 
 A flag wins over an environment variable, which wins over a value already saved in `~/zylos/.env`. Exception: environment variables do not replace Claude credentials already saved in `.env`. Run `zylos init --help` for every option, including `--auth-token` for Claude-compatible endpoints that use Bearer authentication.
 
-Exit codes of `zylos init` when you run it directly: `0` success, `1` fatal error (for example an invalid token), `2` partial success (for example Caddy failed to download but everything else worked). The install script does not pass these on: it can exit with `0` even when init failed. In automation, install with `--no-init`, then run `zylos init` yourself (in a new shell, or after the `source` command the script prints) and check its exit code. A `0` from init does not prove everything is running (for example a service may not have started, or the Dashboard route failed), so also run the checks in [Check that it worked](#check-that-it-worked): the core services online in `zylos status`, and the Dashboard login page loading.
+Exit codes of `zylos init` when you run it directly: `0` success, `1` fatal error (for example an invalid token), `2` partial success (for example Caddy failed to download but everything else worked). The install script does not pass these on: it can exit with `0` even when init failed. In automation, install with `--no-init`, then run `zylos init` yourself (in a new shell, or after the `source` command the script prints) and check its exit code. A `0` from init does not prove everything is running (for example a service may not have started, or the Dashboard route failed), so also run the checks in [Check that it worked](#check-that-it-worked): the core services online in `zylos status`, and the Dashboard login page loading at the address you set up.
 
 If you run Zylos in CI, Kubernetes or another shared environment, also provide `GITHUB_TOKEN` so that `zylos add` and `zylos upgrade` use an authenticated GitHub API quota.
 

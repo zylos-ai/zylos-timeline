@@ -139,12 +139,12 @@ zylos upgrade --self            # 升级
 zylos recovery status
 ```
 
-然后运行它给出的命令，具体取决于升级进行到哪一步：
+它会输出记录下来的升级状态（事务日志），但不一定给出下一步命令。请根据记录的阶段选择：
 
-- 截止点之前：`zylos recovery resume` 继续回滚。
-- 截止点之后：`zylos upgrade --resume-finalize` 把升级做完（可先用 `zylos upgrade --resume-finalize --status` 查看）。这种情况下不要运行 `zylos recovery resume`。
+- **已记录截止点**（phase 为 `compensation_closed`，并有 `compensationCutoff` 记录）：运行 `zylos upgrade --resume-finalize` 把升级做完（可先用 `zylos upgrade --resume-finalize --status` 查看）。不要运行 `zylos recovery resume`。
+- **未记录截止点**：`zylos recovery resume` 继续回滚。
 
-如果状态显示需要人工处理，请保留快照和事务材料，不要强行继续。特殊情况见[自升级与恢复指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md)。
+如果状态不明确（列出了 diagnostics、出现不止一个事务，或 phase 为 `recovery_required`），或者升级进程仍在运行，两个命令都不要运行：保留快照和事务材料，按[自升级与恢复指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md)处理。
 
 ## 卸载组件
 

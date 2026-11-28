@@ -52,7 +52,7 @@ If Caddy serves Dashboard (there is a Dashboard route in `~/zylos/http/Caddyfile
    ~/zylos/bin/caddy validate --config ~/zylos/http/Caddyfile --adapter caddyfile && pm2 reload caddy
    ```
 
-4. Check that the listener and the route agree: `curl --fail --location http://127.0.0.1:<new-port>/` must succeed on the server, and the Dashboard address under your domain (`https://<your-domain>/dashboard/`, or `http://` if you set up plain HTTP) must show the login page.
+4. Check that the listener and the route agree: `curl --fail --location http://127.0.0.1:<new-port>/` must succeed on the server, and the Caddy address must show the login page: `https://<your-domain>/dashboard/` (or `http://` if you set up plain HTTP), or `http://<address>:3800/dashboard/` for a local or private address. The Caddy address keeps its own port; only the upstream port changed.
 
 ## HTTP or HTTPS
 

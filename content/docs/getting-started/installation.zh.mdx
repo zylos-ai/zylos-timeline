@@ -42,7 +42,10 @@ zylos status
 
 在 **Services (PM2)** 下，这四个核心服务必须是 `online`：`scheduler`、`c4-dispatcher`、`activity-monitor` 和 `zylos-dashboard`。`caddy` 是可选的。
 
-然后打开 init 打印的 Dashboard 地址，确认登录页能正常加载。在本机上、使用默认端口时，也可以这样检查：
+然后确认 Dashboard 登录页能在你配置的地址打开：
+
+- **配置了域名（Caddy）：** 打开 `https://<你的域名>/dashboard/`；本地或内网地址则是 `http://<地址>:3800/dashboard/`。即使 init 打印的是别的地址，也要检查这个地址：如果 Caddy 路由没能注册，init 仍会正常结束，只是改为打印本机地址。
+- **仅本机访问（没有 Caddy）：** 在本机上、使用默认端口时：
 
 ```bash
 curl --fail --location http://127.0.0.1:3470/
@@ -98,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/in
 
 优先级：命令行参数 > 环境变量 > `~/zylos/.env` 中已保存的值。例外：已经保存在 `.env` 里的 Claude 凭证不会被环境变量覆盖。运行 `zylos init --help` 查看全部选项，其中包括用于 Bearer 认证的 Claude 兼容接口的 `--auth-token`。
 
-直接运行 `zylos init` 时的退出码：`0` 成功；`1` 致命错误（例如 token 无效）；`2` 部分成功（例如 Caddy 下载失败，但其余都已完成）。安装脚本不会传递这个退出码：即使 init 失败，脚本也可能以 `0` 退出。在自动化流程中，请用 `--no-init` 安装，再自己运行 `zylos init`（在新的 shell 里，或先执行脚本打印的 `source` 命令）并检查它的退出码。init 返回 `0` 也不代表一切都在运行（例如某个服务没有启动，或 Dashboard 路由失败），所以还要做[确认安装成功](#check-that-it-worked)中的检查：`zylos status` 中核心服务都在线，并且 Dashboard 登录页能打开。
+直接运行 `zylos init` 时的退出码：`0` 成功；`1` 致命错误（例如 token 无效）；`2` 部分成功（例如 Caddy 下载失败，但其余都已完成）。安装脚本不会传递这个退出码：即使 init 失败，脚本也可能以 `0` 退出。在自动化流程中，请用 `--no-init` 安装，再自己运行 `zylos init`（在新的 shell 里，或先执行脚本打印的 `source` 命令）并检查它的退出码。init 返回 `0` 也不代表一切都在运行（例如某个服务没有启动，或 Dashboard 路由失败），所以还要做[确认安装成功](#check-that-it-worked)中的检查：`zylos status` 中核心服务都在线，并且 Dashboard 登录页能在你配置的地址打开。
 
 在 CI、Kubernetes 等共享环境中运行时，请同时提供 `GITHUB_TOKEN`，让 `zylos add` 和 `zylos upgrade` 使用已认证的 GitHub API 配额。
 

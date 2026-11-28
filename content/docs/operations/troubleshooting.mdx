@@ -98,7 +98,7 @@ The new password is shown once. All existing sessions are signed out. If the com
 ## A core upgrade stops
 
 - **`DASHBOARD_STILL_INSTALLED`**: the standalone Dashboard component from 0.9.x is still installed. Run `zylos uninstall dashboard --yes` (keeps its data), then upgrade again.
-- **Interrupted upgrade**: run `zylos recovery status` and follow the recovery command it reports (`zylos recovery resume` or `zylos upgrade --resume-finalize`, depending on how far the upgrade got). See [Managing Components](/docs/components/managing-components#if-a-core-upgrade-is-interrupted).
+- **Interrupted upgrade**: run `zylos recovery status` and choose the next step from the recorded stage: `zylos upgrade --resume-finalize` once the cutoff is recorded, otherwise `zylos recovery resume`; when the state is unclear or the upgrade is still running, follow the recovery guide. See [Managing Components](/docs/components/managing-components#if-a-core-upgrade-is-interrupted).
 - **npm `ENOTEMPTY` on the next upgrade**: an interrupted install left a leftover copy beside the package. Recovery removes it when it can, or reports its path; check that directory and remove it before upgrading again.
 
 ## Channel problems

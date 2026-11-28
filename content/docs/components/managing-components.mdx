@@ -139,12 +139,12 @@ Start with the read-only status:
 zylos recovery status
 ```
 
-Then run the command it reports, which depends on how far the upgrade got:
+It prints the recorded upgrade state (the transaction journal) and does not always name a next step. Choose the command from the recorded stage:
 
-- Before the cutoff: `zylos recovery resume` continues the rollback.
-- After the cutoff: `zylos upgrade --resume-finalize` finishes the upgrade (inspect first with `zylos upgrade --resume-finalize --status`). Do not run `zylos recovery resume` in this case.
+- **Cutoff recorded** (phase `compensation_closed`, with a `compensationCutoff` entry): run `zylos upgrade --resume-finalize` to finish the upgrade (inspect first with `zylos upgrade --resume-finalize --status`). Do not run `zylos recovery resume`.
+- **No cutoff recorded**: `zylos recovery resume` continues the rollback.
 
-If status says manual handling is required, keep the snapshot and transaction materials and do not force a resume. The [self-upgrade and recovery guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md) covers the edge cases.
+If the state is unclear (diagnostics are listed, more than one transaction appears, or the phase is `recovery_required`), or an upgrade process is still running, run neither command: keep the snapshot and transaction materials and follow the [self-upgrade and recovery guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md).
 
 ## Remove a component
 

@@ -54,7 +54,7 @@ Docker 部署不一样：容器会让 Dashboard 监听容器内的所有网卡�
    ~/zylos/bin/caddy validate --config ~/zylos/http/Caddyfile --adapter caddyfile && pm2 reload caddy
    ```
 
-4. 确认监听端口和路由一致：在服务器上 `curl --fail --location http://127.0.0.1:<新端口>/` 要能成功，你域名下的 Dashboard 地址（`https://<你的域名>/dashboard/`，若配置的是普通 HTTP 则为 `http://`）要能打开登录页。
+4. 确认监听端口和路由一致：在服务器上 `curl --fail --location http://127.0.0.1:<新端口>/` 要能成功，Caddy 地址要能打开登录页：`https://<你的域名>/dashboard/`（若配置的是普通 HTTP 则为 `http://`），本地或内网地址则是 `http://<地址>:3800/dashboard/`。Caddy 地址的端口不变，变的只是转发到 Dashboard 的端口。
 
 ## HTTP 还是 HTTPS
 
