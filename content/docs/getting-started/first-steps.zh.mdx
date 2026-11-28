@@ -88,7 +88,7 @@ Dashboard 的 **总览** 和 **设置** 里也能看到同样的信息。
 ## 6. 可选设置
 
 - **通知语言。** 系统通知可以用中文或英文：`zylos config set language zh`（或 `en`），也可以在 Dashboard 的 **设置 → 本机运行 → 系统通知语言** 中设置。
-- **时区。** 定时任务按实例时区执行。在 Dashboard 的 **设置 → 本机运行** 中修改。
+- **时区。** 新建的定时任务使用实例时区；已有任务继续使用保存时的时区（见[调度器](/zh/docs/architecture/scheduler)）。在 Dashboard 的 **设置 → 本机运行 → 实例时区** 中修改。
 - **运行时。** 可以随时在 Claude Code、Codex 和 Antigravity 之间切换，见 [AI 运行时](/zh/docs/getting-started/runtimes)。
 
 ## 接下来

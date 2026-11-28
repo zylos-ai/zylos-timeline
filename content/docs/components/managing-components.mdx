@@ -120,7 +120,7 @@ zylos upgrade --self            # Upgrade
 
 Stable releases are published on [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases). By default `zylos upgrade --self` stays within the installed major version. To move to a specific release, including a new major version, use `zylos upgrade --self --version <version>`, for example `--version 1.0.0`. Downgrades are refused.
 
-During the upgrade, Zylos stops its services, takes verified snapshots of its databases (communication history, scheduler and Dashboard), installs the new version, migrates the databases, merges its built-in skills and restarts. If installation fails, the previous version, code and databases are restored.
+During the upgrade, Zylos stops its services, takes verified snapshots of its databases (communication history, scheduler and Dashboard), installs the new version, migrates the databases, merges its built-in skills and restarts. If the upgrade fails in its early stage, Zylos can restore the previous version, code and databases, provided the saved snapshots and the stopped services can be verified; otherwise it stops and leaves the materials for you to inspect. Once the upgrade has passed its cutoff (after the database migration, when it starts publishing the new settings and instructions), a failure is repaired forward with `zylos upgrade --resume-finalize` and the old snapshot is never restored.
 
 **Always use `zylos upgrade --self`.** Do not upgrade an installed machine with `npm install -g`: that replaces the package but skips service, dependency and data setup. If you already did, run `zylos init` to finish the setup.
 
@@ -133,12 +133,18 @@ After upgrading, run the [post-upgrade checks](/docs/operations/troubleshooting#
 
 ### If a core upgrade is interrupted
 
+Start with the read-only status:
+
 ```bash
-zylos recovery status    # Read-only: is there an unfinished upgrade?
-zylos recovery resume    # Continue the recovery of an interrupted upgrade
+zylos recovery status
 ```
 
-If the output tells you to finish the upgrade instead, run `zylos upgrade --resume-finalize`. The [self-upgrade and recovery guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md) covers the edge cases.
+Then run the command it reports, which depends on how far the upgrade got:
+
+- Before the cutoff: `zylos recovery resume` continues the rollback.
+- After the cutoff: `zylos upgrade --resume-finalize` finishes the upgrade (inspect first with `zylos upgrade --resume-finalize --status`). Do not run `zylos recovery resume` in this case.
+
+If status says manual handling is required, keep the snapshot and transaction materials and do not force a resume. The [self-upgrade and recovery guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md) covers the edge cases.
 
 ## Remove a component
 

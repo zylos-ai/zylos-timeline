@@ -37,7 +37,7 @@ Messages have a priority from 1 (urgent) to 3 (normal, the default). A message t
 
 If the AI provider is unavailable, C4 does not leave the sender in silence. What happens to the message depends on the cause:
 
-- **Rate limited** (including a used-up usage quota): the conversation whose message hit the limit gets a short status reply. Messages are kept in the queue and delivered once the provider accepts work again. Do not send them again: a resent message is a second copy, and the agent would do the work twice.
+- **Rate limited**: a request the agent was already working on that fails with a rate limit is not continued automatically; its conversation gets a short status reply asking to resend later. While the runtime is known to be rate limited, new incoming messages are instead held in the queue and delivered once it accepts work again; resending those would create a second copy and the agent would do the work twice. Follow the status reply: resend only when it asks you to.
 - **Failed authentication or an outage**: C4 records the message as failed and sends a short status reply to the same conversation, at most once per 10 minutes for the same situation. Failed messages are not replayed automatically; send again once the agent is back.
 
 If all session slots are busy, the message waits in the queue and the sender is told it is queued (see [Sessions](/docs/architecture/sessions#when-the-machine-is-full)).

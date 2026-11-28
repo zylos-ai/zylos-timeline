@@ -77,8 +77,8 @@ Without a terminal (for example in a Docker container or a CI runner), the scrip
 | `--codex-base-url <url>` | Custom API base URL for Codex | |
 | `--timezone <tz>` | IANA time zone, for example `Asia/Singapore` or `Europe/London` | System default |
 | `--domain <domain>` | Domain for the Caddy web server, for example `agent.example.com` | None |
-| `--https` / `--no-https` | Enable or disable HTTPS | HTTPS when a domain is set |
-| `--caddy` / `--no-caddy` | Install or skip Caddy | Install |
+| `--https` / `--no-https` | Enable or disable HTTPS | HTTPS for a public domain; a local or private address (for example `localhost` or a private IP address) always uses HTTP on port 3800 |
+| `--caddy` / `--no-caddy` | Install or skip Caddy | Set up when a domain is given; without a domain Caddy is skipped (`--caddy` then installs only the binary) |
 | `--session-mode <mode>` | `multi` (one session per conversation) or `single` (one shared session) | `multi` |
 | `--no-init` | Install the CLI and dependencies only; run `zylos init` later | |
 | `--branch <name>` | Install from a branch instead of the latest release (for testing) | |
@@ -98,7 +98,7 @@ Without a terminal (for example in a Docker container or a CI runner), the scrip
 
 A flag wins over an environment variable, which wins over a value already saved in `~/zylos/.env`. Exception: environment variables do not replace Claude credentials already saved in `.env`. Run `zylos init --help` for every option, including `--auth-token` for Claude-compatible endpoints that use Bearer authentication.
 
-Exit codes of `zylos init` when you run it directly: `0` success, `1` fatal error (for example an invalid token), `2` partial success (for example Caddy failed to download but everything else worked). The install script does not pass these on: it can exit with `0` even when init failed. In automation, install with `--no-init`, then run `zylos init` yourself (in a new shell, or after the `source` command the script prints) and check its exit code.
+Exit codes of `zylos init` when you run it directly: `0` success, `1` fatal error (for example an invalid token), `2` partial success (for example Caddy failed to download but everything else worked). The install script does not pass these on: it can exit with `0` even when init failed. In automation, install with `--no-init`, then run `zylos init` yourself (in a new shell, or after the `source` command the script prints) and check its exit code. A `0` from init does not prove everything is running (for example a service may not have started, or the Dashboard route failed), so also run the checks in [Check that it worked](#check-that-it-worked): the core services online in `zylos status`, and the Dashboard login page loading.
 
 If you run Zylos in CI, Kubernetes or another shared environment, also provide `GITHUB_TOKEN` so that `zylos add` and `zylos upgrade` use an authenticated GitHub API quota.
 

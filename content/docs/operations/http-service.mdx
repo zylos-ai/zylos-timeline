@@ -42,16 +42,17 @@ Docker is different: the container makes Dashboard listen on all its interfaces,
 
 ### Changing Dashboard's port
 
+If Caddy serves Dashboard (there is a Dashboard route in `~/zylos/http/Caddyfile`), the route must be changed by hand. This is the one exception to the rule below about not editing inside the marked blocks: an upgrade keeps the port of an existing route, so your change stays. Without Caddy, only step 1 applies.
+
 1. Edit `port` in `~/zylos/components/dashboard/config.json` and run `pm2 restart zylos-dashboard`.
 2. Update the Caddy route by hand. The route does not follow the new port, and running `zylos init` again keeps the port already in the Caddyfile. In `~/zylos/http/Caddyfile`, find the block between `# BEGIN zylos-component:dashboard` and `# END zylos-component:dashboard`, and change the port on its `reverse_proxy 127.0.0.1:<port>` line.
-3. Validate and reload Caddy:
+3. Validate the file and reload Caddy only if validation succeeds:
 
    ```bash
-   ~/zylos/bin/caddy validate --config ~/zylos/http/Caddyfile --adapter caddyfile
-   pm2 reload caddy
+   ~/zylos/bin/caddy validate --config ~/zylos/http/Caddyfile --adapter caddyfile && pm2 reload caddy
    ```
 
-4. Check that the listener and the route agree: `curl --fail --location http://127.0.0.1:<new-port>/` must succeed on the server, and `https://<your-domain>/dashboard/` must show the login page.
+4. Check that the listener and the route agree: `curl --fail --location http://127.0.0.1:<new-port>/` must succeed on the server, and the Dashboard address under your domain (`https://<your-domain>/dashboard/`, or `http://` if you set up plain HTTP) must show the login page.
 
 ## HTTP or HTTPS
 
@@ -72,7 +73,7 @@ A component that needs to receive web requests declares its routes in its `SKILL
 # END zylos-component:<name>
 ```
 
-Do not edit inside these blocks: an upgrade regenerates them and keeps only the port of an existing route.
+Do not edit inside these blocks: an upgrade regenerates them and keeps only the port of an existing route. (Changing the Dashboard port is the exception; see [Changing Dashboard's port](#changing-dashboards-port).)
 
 If Caddy is not available, `zylos add` prints the snippet for you to add inside your own web server's site block.
 

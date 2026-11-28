@@ -98,7 +98,7 @@ docker exec -it zylos zylos dashboard reset-password
 ## 核心升级中止
 
 - **`DASHBOARD_STILL_INSTALLED`**：0.9.x 的独立 Dashboard 组件还在。运行 `zylos uninstall dashboard --yes`（保留数据），然后重新升级。
-- **升级被中断**：运行 `zylos recovery status`，然后 `zylos recovery resume`。见[管理组件](/zh/docs/components/managing-components#核心升级中断时)。
+- **升级被中断**：运行 `zylos recovery status`，按它给出的恢复命令操作（视升级进行到哪一步，是 `zylos recovery resume` 或 `zylos upgrade --resume-finalize`）。见[管理组件](/zh/docs/components/managing-components#核心升级中断时)。
 - **下次升级时 npm 报 `ENOTEMPTY`**：被中断的安装在软件包旁边留下了一份残留副本。恢复程序能删除时会自动删除，否则会报告它的路径；检查该目录并删除后再升级。
 
 ## 渠道问题

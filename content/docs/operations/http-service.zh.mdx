@@ -44,16 +44,17 @@ Docker 部署不一样：容器会让 Dashboard 监听容器内的所有网卡�
 
 ### 修改 Dashboard 端口 [#changing-dashboards-port]
 
+如果 Dashboard 经由 Caddy 访问（`~/zylos/http/Caddyfile` 里有 Dashboard 的路由），就需要手动修改这条路由。这是下文「不要修改标记块内容」的唯一例外：升级会保留现有路由的端口，所以你的修改不会被覆盖。没有使用 Caddy 时，只需做第 1 步。
+
 1. 编辑 `~/zylos/components/dashboard/config.json` 中的 `port`，然后运行 `pm2 restart zylos-dashboard`。
 2. 手动更新 Caddy 路由。路由不会跟着新端口变化，重新运行 `zylos init` 也会保留 Caddyfile 里原来的端口。在 `~/zylos/http/Caddyfile` 中找到 `# BEGIN zylos-component:dashboard` 和 `# END zylos-component:dashboard` 之间的区块，修改其中 `reverse_proxy 127.0.0.1:<port>` 这一行的端口。
-3. 校验配置并重新加载 Caddy：
+3. 校验配置，校验通过后才重新加载 Caddy：
 
    ```bash
-   ~/zylos/bin/caddy validate --config ~/zylos/http/Caddyfile --adapter caddyfile
-   pm2 reload caddy
+   ~/zylos/bin/caddy validate --config ~/zylos/http/Caddyfile --adapter caddyfile && pm2 reload caddy
    ```
 
-4. 确认监听端口和路由一致：在服务器上 `curl --fail --location http://127.0.0.1:<新端口>/` 要能成功，`https://<你的域名>/dashboard/` 要能打开登录页。
+4. 确认监听端口和路由一致：在服务器上 `curl --fail --location http://127.0.0.1:<新端口>/` 要能成功，你域名下的 Dashboard 地址（`https://<你的域名>/dashboard/`，若配置的是普通 HTTP 则为 `http://`）要能打开登录页。
 
 ## HTTP 还是 HTTPS
 
@@ -74,7 +75,7 @@ zylos config set protocol https    # 恢复自动 HTTPS
 # END zylos-component:<name>
 ```
 
-不要修改这些块的内容：升级时会重新生成，现有路由只保留端口。
+不要修改这些块的内容：升级时会重新生成，现有路由只保留端口。（修改 Dashboard 端口是例外，见[修改 Dashboard 端口](#changing-dashboards-port)。）
 
 如果没有可用的 Caddy，`zylos add` 会打印一段配置，供你加到自己 Web 服务器的站点配置块中。
 

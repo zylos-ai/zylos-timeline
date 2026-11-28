@@ -120,7 +120,7 @@ zylos upgrade --self            # 升级
 
 稳定版发布在 [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases)。`zylos upgrade --self` 默认只在当前主版本内升级。要升级到指定版本（包括新的主版本），使用 `zylos upgrade --self --version <version>`，例如 `--version 1.0.0`。不支持降级。
 
-升级期间，Zylos 会停止服务，为数据库（通信记录、调度器和 Dashboard）做经过校验的快照，安装新版本，迁移数据库，合并内置技能，然后重启。如果安装失败，会恢复原来的版本、代码和数据库。
+升级期间，Zylos 会停止服务，为数据库（通信记录、调度器和 Dashboard）做经过校验的快照，安装新版本，迁移数据库，合并内置技能，然后重启。如果升级在前期阶段失败，Zylos 可以恢复原来的版本、代码和数据库，前提是保存的快照和已停止的服务都能校验通过；否则它会停下来，保留相关材料供你检查。一旦升级越过截止点（数据库迁移完成、开始发布新的设置和指令之后），失败就只能用 `zylos upgrade --resume-finalize` 向前修复，绝不会恢复旧快照。
 
 **请始终使用 `zylos upgrade --self`。** 不要用 `npm install -g` 升级已经初始化的机器：它只替换了软件包，跳过了服务、依赖和数据的设置。如果已经这样做了，请运行 `zylos init` 完成设置。
 
@@ -133,12 +133,18 @@ zylos upgrade --self            # 升级
 
 ### 核心升级中断时
 
+先查看只读状态：
+
 ```bash
-zylos recovery status    # 只读：是否有未完成的升级
-zylos recovery resume    # 继续恢复被中断的升级
+zylos recovery status
 ```
 
-如果输出提示需要把升级做完，运行 `zylos upgrade --resume-finalize`。特殊情况见[自升级与恢复指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md)。
+然后运行它给出的命令，具体取决于升级进行到哪一步：
+
+- 截止点之前：`zylos recovery resume` 继续回滚。
+- 截止点之后：`zylos upgrade --resume-finalize` 把升级做完（可先用 `zylos upgrade --resume-finalize --status` 查看）。这种情况下不要运行 `zylos recovery resume`。
+
+如果状态显示需要人工处理，请保留快照和事务材料，不要强行继续。特殊情况见[自升级与恢复指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md)。
 
 ## 卸载组件
 

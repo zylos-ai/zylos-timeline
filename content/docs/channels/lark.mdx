@@ -54,7 +54,7 @@ In **Permissions & Scopes**, add the messaging permissions the bot needs. These 
 
 These are enough for private chats and for groups where people @mention the bot.
 
-**Only for smart groups:** also add `im:message.group_msg`, which lets the bot read every message in its groups, not only @mentions. Lark lists it as a sensitive permission, so add it only if you plan to use a [smart group](#groups).
+**Only for smart groups:** also add `im:message.group_msg`, which lets the bot receive all user messages in its groups, not only @mentions (messages sent by other bots are not included). Lark lists it as a sensitive permission, so add it only if you plan to use a [smart group](#groups).
 
 The console lets you import several scopes at once.
 
@@ -119,7 +119,7 @@ Each group, and each topic in a group, gets its own session. See [Sessions](/doc
 Group modes:
 
 - `mention`: the bot answers only when @mentioned
-- `smart`: the bot receives every message in the group, without an @mention. This needs the `im:message.group_msg` permission from [Step 3](#step-3-grant-permissions); without it, Lark delivers only the messages that @mention the bot.
+- `smart`: the bot receives all user messages in the group, without an @mention. This needs the `im:message.group_msg` permission from [Step 3](#step-3-grant-permissions); without it, Lark delivers only the messages that @mention the bot.
 
 ## Who can talk to the bot
 

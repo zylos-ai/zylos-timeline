@@ -88,7 +88,7 @@ Dashboard shows the same information in **Overview** and **Settings**.
 ## 6. Optional settings
 
 - **Notification language.** System notices can be in English or Chinese: `zylos config set language en` (or `zh`), or Dashboard **Settings → This machine → System notification language**.
-- **Time zone.** Scheduled tasks use the instance time zone. Change it in Dashboard **Settings → This machine**.
+- **Time zone.** New scheduled tasks use the instance time zone; existing tasks keep the zone they were saved with (see [Scheduler](/docs/architecture/scheduler)). Change it in Dashboard **Settings → This machine → Instance time zone**.
 - **Runtime.** Switch between Claude Code, Codex and Antigravity at any time. See [AI runtimes](/docs/getting-started/runtimes).
 
 ## Next
