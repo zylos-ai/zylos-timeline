@@ -10,18 +10,18 @@
     "titleHighlight": "a life.",
     "description": "LLMs are geniuses — but they wake up with <highlight>amnesia</highlight> every session. Zylos gives them memory that survives restarts, a scheduler that works while you sleep, and one personality across every conversation: in its own Dashboard, Telegram, Lark, WeChat and more.",
     "seeResearch": "Browse Research",
-    "runtimes": "Runs on Claude Code, Codex or Antigravity. Switch anytime."
+    "runtimes": "Runs on Claude Code, Codex or Antigravity. Switch with one command."
   },
   "Features": {
     "heading": "Why Zylos?",
     "subheading": "Not just a chat session — an always-on AI that remembers, works in parallel, and looks after itself.",
     "oneConsciousness": {
       "title": "One Personality, Many Conversations",
-      "description": "Every DM, group, forum topic and Dashboard conversation gets its own session, running in parallel and private to its participants. A long task in one chat never blocks another. All of them share one identity, one memory and one set of skills, and can hand work to each other."
+      "description": "In multi-session mode, every DM, group, forum topic and Dashboard conversation gets its own session, so conversations move forward in parallel instead of waiting in one queue. All of them share one identity, one memory and one set of skills, and can hand work to each other."
     },
     "contextGuaranteed": {
-      "title": "Your Context, Guaranteed",
-      "description": "Other frameworks silently lose memory during context compaction. Zylos saves memory automatically when context reaches 75%, before compaction runs. Five-layer Inside Out memory (identity, state, references, sessions, archive) knows what to keep and what to compress. Your AI never wakes up with amnesia."
+      "title": "Your Context, Carried Over",
+      "description": "Long conversations fill the model's context window. Zylos watches context usage and, at a threshold set per runtime and model (and adjustable), saves its working memory and hands off to a fresh session that continues the work. Five-layer Inside Out memory (identity, state, references, sessions, archive) keeps what matters and compresses the rest."
     },
     "selfHealing": {
       "title": "Self-Healing by Default",
@@ -29,16 +29,17 @@
     },
     "bestInClass": {
       "title": "Powered by Best-in-Class AI",
-      "description": "Choose Claude Code (Anthropic), Codex (OpenAI) or Antigravity (Google) as the runtime, and switch anytime with one command. Memory, skills and channels are preserved. When providers ship new capabilities, your agent gets them too."
+      "description": "Choose Claude Code (Anthropic), Codex (OpenAI) or Antigravity (Google) as the runtime, and switch with one command. Zylos checks the new runtime's sign-in before switching. Memory, skills and channels carry over."
     },
     "dashboard": {
       "title": "A Dashboard to Talk and Watch",
-      "description": "Chat with your AI in the browser, on desktop or phone, in as many conversations as you like, with the fixed Origin conversation always at the top. The same Dashboard shows what it is doing: agent state, costs, tool use, messages, scheduled tasks and service health."
+      "description": "Chat with your AI in the browser, on desktop or phone, starting from the fixed Origin conversation at the top; in multi-session mode, open as many more conversations as you like. The same Dashboard shows what it is doing: agent state, messages, scheduled tasks and service health, plus costs and tool use on runtimes that report them."
     }
   },
   "Terminal": {
     "heading": "Born in the Terminal.",
-    "subheading": "A Linux or Mac server and a <claude>Claude</claude> or <codex>Codex</codex> subscription — that's all you need. One command to install. Local-first, privacy-focused, always online.",
+    "subheading": "A Linux or Mac server and sign-in for your chosen runtime, such as a <claude>Claude</claude> or <codex>Codex</codex> subscription, or a Gemini API key for Antigravity. One command to install. Local-first, privacy-focused, always online.",
+    "windowLabel": "Example: Claude Code runtime",
     "line0": "> zylos init",
     "line1": "ℹ Checking prerequisites...",
     "line2": "✔ tmux, git, PM2, Claude Code installed",
