@@ -60,7 +60,7 @@ Your Zylos deletes your token when you turn notifications off, when you log out,
 
 ## 6. Usage statistics (optional)
 
-After you first sign in, the app asks once whether you want to share anonymous usage statistics. If you do not agree, or close the question, nothing is collected. You can change your choice at any time in Settings > About > Usage statistics.
+After you first sign in, the app asks once whether you want to share optional usage statistics. If you do not agree, or close the question, nothing is collected. You can change your choice at any time in Settings > About > Usage statistics.
 
 If you agree, the app uses **Google Analytics for Firebase** to collect:
 
@@ -71,7 +71,7 @@ If you agree, the app uses **Google Analytics for Firebase** to collect:
 - how the app was installed (for example, from Google Play);
 - an approximate location (country or region) that Google derives from your network address.
 
-We use this only to understand how the app is used and to fix problems. We do not collect the advertising ID, we do not link this data to your name or email, and we do not use it for advertising. The statistics never include the content of your messages, files or conversations. Analytics data is kept for 2 months and then deleted.
+We use this only to understand how the app is used and to fix problems. We do not collect the advertising ID, we do not link this data to your name or email, and we do not use it for advertising. The statistics never include the content of your messages, files or conversations. Google Analytics keeps user-level and event-level statistics for 2 months and then deletes them. Aggregated reports (totals such as the number of active users per day) are not covered by this setting and may be kept longer.
 
 ## 7. Feedback and reporting AI replies
 
