@@ -67,7 +67,7 @@ export function LandingHero() {
                             <div className="relative flex items-center bg-background rounded-lg border border-border p-1 pr-2">
                                 <div className="flex items-start px-4 py-3 font-mono text-sm text-foreground/80 flex-1 min-w-0 overflow-x-auto">
                                     <span className="mr-3 text-muted-foreground shrink-0">$</span>
-                                    <span className="whitespace-nowrap">{command}</span>
+                                    <span className="max-sm:whitespace-nowrap sm:break-all">{command}</span>
                                 </div>
                                 <Button
                                     size="sm"
