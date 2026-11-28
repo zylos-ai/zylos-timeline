@@ -103,8 +103,8 @@ export function Navbar({ showLocaleSwitcher = true }: { showLocaleSwitcher?: boo
                         </svg>
                     </a>
 
-                    <a href="https://coco.xyz" target="_blank" className="transition-all opacity-70 hover:opacity-100 [&>img]:grayscale [&:hover>img]:grayscale-0 [&>img]:dark:brightness-150 [&:hover>img]:dark:brightness-100">
-                        <img src="/coco-logo.png" alt="Coco" className="w-7 h-7 object-contain transition-all" />
+                    <a href="https://openmax.com" target="_blank" className="transition-all opacity-70 hover:opacity-100 [&>img]:grayscale [&:hover>img]:grayscale-0 [&>img]:dark:brightness-150 [&:hover>img]:dark:brightness-100">
+                        <img src="/openmax-logomark.svg" alt="OpenMax" className="w-7 h-7 object-contain transition-all" />
                     </a>
 
                 </div>

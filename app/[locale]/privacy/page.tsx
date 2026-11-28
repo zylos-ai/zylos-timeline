@@ -18,7 +18,7 @@ export default async function PrivacyPolicy({
   if (hasLocale(routing.locales, locale)) setRequestLocale(locale);
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <div className="container mx-auto px-4 py-12 max-w-3xl">
+      <div className="container mx-auto px-4 pt-24 pb-12 max-w-3xl">
         <Link
           href="/"
           className="inline-flex items-center text-muted-foreground hover:text-primary transition-colors mb-8"

@@ -32,7 +32,7 @@ export function LandingHero() {
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ duration: 0.6 }}
-                    className="text-center lg:text-left"
+                    className="text-center lg:text-left min-w-0"
                 >
                     <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-mono mb-6 uppercase tracking-wider">
                         <span className="relative flex h-2 w-2">
@@ -65,9 +65,9 @@ export function LandingHero() {
                         <div className="relative group w-full max-w-xl">
                             <div className="absolute -inset-0.5 bg-gradient-to-r from-primary to-blue-600 rounded-lg blur opacity-30 group-hover:opacity-75 transition duration-200"></div>
                             <div className="relative flex items-center bg-background rounded-lg border border-border p-1 pr-2">
-                                <div className="flex items-start px-4 py-3 font-mono text-sm text-foreground/80 flex-1 min-w-0">
+                                <div className="flex items-start px-4 py-3 font-mono text-sm text-foreground/80 flex-1 min-w-0 overflow-x-auto">
                                     <span className="mr-3 text-muted-foreground shrink-0">$</span>
-                                    <span className="break-all">{command}</span>
+                                    <span className="whitespace-nowrap">{command}</span>
                                 </div>
                                 <Button
                                     size="sm"
@@ -94,7 +94,7 @@ export function LandingHero() {
                     initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ duration: 0.8, delay: 0.2 }}
-                    className="relative h-[400px] lg:h-[600px] w-full flex items-center justify-center"
+                    className="relative h-[400px] lg:h-[600px] w-full flex items-center justify-center max-sm:scale-75"
                 >
                     {/* Central Core */}
                     <div className="relative z-20 w-32 h-32 lg:w-40 lg:h-40 bg-secondary backdrop-blur-xl border border-primary/30 rounded-full flex flex-col items-center justify-center shadow-[0_0_80px_rgba(var(--primary),0.3)] ring-1 ring-foreground/10">

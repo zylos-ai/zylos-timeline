@@ -18,7 +18,7 @@ export default async function TermsOfService({
   if (hasLocale(routing.locales, locale)) setRequestLocale(locale);
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <div className="container mx-auto px-4 py-12 max-w-3xl">
+      <div className="container mx-auto px-4 pt-24 pb-12 max-w-3xl">
         <Link
           href="/"
           className="inline-flex items-center text-muted-foreground hover:text-primary transition-colors mb-8"
@@ -28,7 +28,7 @@ export default async function TermsOfService({
         </Link>
 
         <h1 className="text-4xl font-bold mb-2">Terms of Service</h1>
-        <p className="text-muted-foreground mb-8">Last updated: March 3, 2026</p>
+        <p className="text-muted-foreground mb-8">Last updated: November 29, 2026</p>
 
         <div className="prose prose-invert max-w-none space-y-6">
           <section>
@@ -91,7 +91,7 @@ export default async function TermsOfService({
           <section>
             <h2 className="text-2xl font-semibold text-primary mb-4">6. Limitation of Liability</h2>
             <p className="text-muted-foreground leading-relaxed">
-              In no event shall the Zylos project, its contributors, or Coco be liable for any
+              In no event shall the Zylos project, its contributors, or OpenMax be liable for any
               damages arising from the use of the software, including but not limited to direct,
               indirect, incidental, or consequential damages.
             </p>
