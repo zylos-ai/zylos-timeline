@@ -1,20 +1,57 @@
 ---
 title: Operations
-description: Running, monitoring, and securing your Zylos instance.
+description: What runs on a Zylos server, how it keeps itself healthy, and the commands for checking on it.
 ---
 
-## Fixing Problems
+Zylos is built to run unattended. This section is for the person who looks after the server: what is running, how to check it, and what to do when something goes wrong.
 
-**Talk to Zylos first.** Describe what's wrong in any connected channel or `zylos shell` — Zylos can diagnose, restart services, and fix configuration on its own.
+**When something is wrong, tell the agent first.** In Dashboard's Origin conversation or any channel, describe the problem. The agent can read logs, restart services and fix configuration itself. Use the command line when the agent cannot be reached.
 
-If Zylos is unreachable, run `zylos doctor` from the command line for automated diagnostics and repair.
+## What runs on the server
 
-## Reliability
+Zylos runs its services under PM2 and the agent itself in a tmux session.
 
-Zylos self-heals. The activity monitor auto-restarts the agent after crashes, rotates sessions when context gets high, and runs periodic liveness checks. No configuration needed.
+| Service | Role |
+|---------|------|
+| `scheduler` | Runs scheduled and recurring tasks |
+| `c4-dispatcher` | Delivers incoming messages to the agent |
+| `activity-monitor` | Watches the agent and restarts it when needed |
+| `zylos-dashboard` | Dashboard: conversations, monitoring, settings |
+| `caddy` | Web server for HTTPS, Dashboard routing and file sharing (optional) |
+| `zylos-<name>` | One per installed component that has a service, for example `zylos-telegram` |
 
-## In This Section
+The first four are the core services and should always be `online`. PM2's `pm2-logrotate` module rotates the logs of all of them (by default at 10 MB, keeping 7 compressed files).
 
-- [Security](/docs/operations/security) -- Credentials, access control, and security boundaries
-- [HTTP Service](/docs/operations/http-service) -- Domain, HTTPS, and file sharing
-- [Troubleshooting](/docs/operations/troubleshooting) -- Common issues and solutions
+## Everyday commands
+
+```bash
+zylos status              # Session mode, agent state, PM2 services, free disk space
+zylos doctor              # Diagnose problems and repair them
+zylos doctor --check      # Diagnose only, change nothing
+zylos logs [type]         # Follow a log: activity (default), scheduler, caddy or pm2
+zylos attach              # Attach to the agent's tmux session (Ctrl+B then D to detach)
+zylos shell               # Chat with the agent from the terminal
+zylos start               # Start all services
+zylos restart             # Restart the services
+zylos stop                # Stop scheduler, c4-dispatcher and activity-monitor
+```
+
+`zylos status --json` gives the same information in machine-readable form.
+
+## How Zylos keeps itself running
+
+The **activity monitor** looks after the agent:
+
+- It tracks whether the agent is busy or idle and restarts it if it stops or crashes.
+- During recovery and after restarts, it sends liveness probes to confirm the agent responds again.
+- It runs periodic health checks of PM2 services, disk space and memory.
+- When a session's context fills up (by default at 75% of the model's window, 20% for 1M-token models), it starts a fresh session with a handoff, so work continues without losing memory.
+- In multi-session mode, it releases sessions that have been idle for a while (55 minutes by default) and starts them again when a new message arrives.
+
+If the AI runtime is unavailable (for example an authentication or quota problem), people who message the agent get a short status notice instead of silence. System alerts go to the configured `alert_target`, or to Dashboard's Origin conversation if none is set. See [Configuration](/docs/components/configuration#core-settings-zylos-config).
+
+## In this section
+
+- [Security](/docs/operations/security): owner identity, Dashboard access, channel access control and credentials
+- [HTTP Service](/docs/operations/http-service): domain, HTTPS, Dashboard routing and file sharing
+- [Troubleshooting](/docs/operations/troubleshooting): checks after an upgrade and common problems

@@ -1,0 +1,109 @@
+---
+title: 上手第一步
+description: 安装完成后，打开 Dashboard、和 Agent 对话、接入一个聊天渠道，并确认一切正常运行。
+---
+
+本页假设 `zylos init` 已经完成。如果还没有，请先看 [安装](/zh/docs/getting-started/installation)。
+
+## 1. 打开 Dashboard 并登录
+
+`zylos init` 结束时，终端会显示 Dashboard 地址和一个只显示一次的密码。
+
+- **配置了域名**（通过 `--domain` 配置了 Caddy）：打开 `https://<你的域名>/dashboard/`。
+- **没有域名**：Dashboard 监听在 `http://127.0.0.1:3470/`，只能在这台机器本机访问。
+
+如果没保存密码，或者 init 没有显示密码（静默模式和 Docker 都不会打印），就重新生成一个：
+
+```bash
+zylos dashboard reset-password
+```
+
+它会显示一次新密码，并让所有已登录的浏览器会话失效。端口、域名和各个功能区的说明见 [Dashboard](/zh/docs/dashboard)。
+
+## 2. 在 Origin 对话里打个招呼
+
+打开 **对话**。第一行 **Origin** 是一个固定对话，直接连到 Agent 的主会话。输入消息后按 Enter 发送（Shift + Enter 换行）。
+
+适合作为开场的消息：
+
+- 介绍一下你自己，告诉 Agent 你希望它怎样和你配合。它会记进记忆。
+- 问它在这台机器上能做什么。
+- 让它设一个小的定时任务，比如十分钟后提醒你。
+
+在你设置其他告警去向之前，系统告警也会发到 Origin；没有归属对话的定时任务同样由 Origin 处理。要做比较长的工作时，请点 **新建对话**：它在独立的会话里运行，和 Origin 并行。详见 [对话](/zh/docs/dashboard/conversations)。
+
+## 3. 在终端里对话（可选）
+
+不开浏览器，也可以用两个终端命令联系 Agent：
+
+```bash
+zylos shell
+```
+
+`zylos shell` 是终端里的简易聊天界面：输入消息，等待回复。用 `/quit`、`/exit`、`/q` 或 Ctrl+D 退出。
+
+```bash
+zylos attach
+```
+
+`zylos attach` 打开 Agent 自己的终端会话（多会话模式下是 Origin 的会话），可以直接看到运行时正在做什么。按 Ctrl+B 再按 D 退出，Agent 会继续运行。在里面输入的内容会直接交给运行时，所以主要用来观察。
+
+多会话模式下，空闲的 Origin 可能处于休眠状态。这时 `zylos attach` 会提示这一点，而不会打开终端；给 Origin 发条消息就能唤醒它。
+
+## 4. 接入一个聊天渠道
+
+渠道让你可以在聊天软件里找到 Agent。先看看有哪些可用，再安装一个：
+
+```bash
+zylos search
+zylos add telegram
+```
+
+每个渠道都需要该平台的凭证，比如机器人 token。请按对应渠道的指南操作：[Telegram](/zh/docs/channels/telegram)、[Lark](/zh/docs/channels/lark)，或查看 [全部渠道](/zh/docs/channels)。
+
+在多会话模式下，每个聊天（私聊、群聊或论坛话题）都会成为独立的会话。它们的历史也会出现在 Dashboard 的 **对话 → 外部渠道** 中，只读。
+
+## 5. 查看运行状态
+
+```bash
+zylos status
+```
+
+输出分两部分：
+
+- **Zylos Status**：会话模式（`multi` 或 `single`）、Origin 会话及其他活跃会话的状态，以及各运行时的健康状况。
+- **Services (PM2)**：`scheduler`、`c4-dispatcher`、`activity-monitor` 和 `zylos-dashboard` 必须是 `online`。已安装的渠道也会列在这里。`caddy` 是可选的。
+
+其他常用命令：
+
+| 命令 | 用途 |
+|---|---|
+| `zylos logs [activity\|scheduler\|caddy\|pm2]` | 查看服务日志 |
+| `zylos restart` | 重启核心后台服务（活动监控、调度器、消息分发）；不会重启 Dashboard、Caddy 和各通道 |
+| `zylos doctor` | 诊断安装情况并尽量自动修复 |
+| `zylos list` | 列出已安装的组件 |
+
+Dashboard 的 **总览** 和 **设置** 里也能看到同样的信息。
+
+## 6. 可选设置
+
+- **通知语言。** 系统通知可以用中文或英文：`zylos config set language zh`（或 `en`），也可以在 Dashboard 的 **设置 → 本机运行** 中设置。
+- **时区。** 定时任务按实例时区执行。在 Dashboard 的 **设置 → 本机运行** 中修改。
+- **运行时。** 可以随时在 Claude Code、Codex 和 Antigravity 之间切换，见 [AI 运行时](/zh/docs/getting-started/runtimes)。
+
+## 接下来
+
+<Cards>
+  <Card title="Dashboard" href="/zh/docs/dashboard">
+    Dashboard 各功能区、登录和会话模式。
+  </Card>
+  <Card title="渠道" href="/zh/docs/channels">
+    接入 Telegram、Lark 等平台。
+  </Card>
+  <Card title="组件" href="/zh/docs/components">
+    添加浏览器自动化等能力。
+  </Card>
+  <Card title="故障排查" href="/zh/docs/operations/troubleshooting">
+    遇到问题时怎么办。
+  </Card>
+</Cards>

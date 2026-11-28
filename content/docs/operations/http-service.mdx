@@ -1,31 +1,109 @@
 ---
 title: HTTP Service
-description: Domain configuration, HTTPS, and file sharing.
+description: Caddy in Zylos - domain and HTTPS, Dashboard routing, component routes and file sharing.
 ---
 
-Zylos includes a Caddy web server that handles HTTPS, reverse proxying for channel webhooks, and file sharing. It's configured automatically during installation.
+Zylos includes [Caddy](https://caddyserver.com) as its web server. With a domain configured, Caddy gives you:
 
-## What It Provides
+- **HTTPS** with automatic Let's Encrypt certificates
+- **Dashboard** at `https://<your-domain>/dashboard/`
+- **Component routes**, such as `/lark/webhook` for the Lark webhook mode
+- **File sharing** from a public directory
 
-- **Automatic HTTPS** with Let's Encrypt certificates
-- **Reverse proxy** for component webhooks (Lark, web console)
-- **File sharing** via a public directory
+Caddy is optional. Without it, Dashboard is still available on the server itself at `http://127.0.0.1:3470/`.
 
 ## Setup
 
-Caddy is configured during `zylos init`. If you provided a domain, HTTPS is enabled automatically.
+`zylos init` sets up Caddy:
 
-To reconfigure later, run `zylos init` again or tell Zylos to set up a domain for you.
+1. Downloads the Caddy binary to `~/zylos/bin/caddy`
+2. Asks for your domain and stores it in `~/zylos/.zylos/config.json`
+3. Generates `~/zylos/http/Caddyfile`
+4. Allows Caddy to bind ports 80 and 443 (a one-time `sudo setcap`)
+5. Starts Caddy as the PM2 service `caddy`
 
-## File Sharing
+For an unattended install, pass the choices as flags: `--domain agent.example.com`, `--https` or `--no-https`, and `--caddy` or `--no-caddy`. See [Installation](/docs/getting-started/installation).
 
-Place files in the public directory to make them accessible via your domain:
+**Before you start,** point the domain's DNS record at the server and make sure ports 80 and 443 are reachable from the internet. Let's Encrypt needs them to issue the certificate.
+
+`zylos init` is safe to run again. Run it later to add a domain or repair the setup.
+
+## Dashboard routing
+
+When Caddy is set up, `zylos init` adds a route that forwards `/dashboard/*` to Dashboard on `127.0.0.1:3470`, and prints the public address:
+
+```
+https://<your-domain>/dashboard/
+```
+
+Dashboard always requires its password. Without Caddy (`--no-caddy`) there is no public route, and Dashboard is reachable only through its local port on the server. To open it from your own computer in that case, forward the port, for example with `ssh -L 3470:127.0.0.1:3470 <user>@<server>`, then visit `http://127.0.0.1:3470/`.
+
+If you change Dashboard's port in `~/zylos/components/dashboard/config.json`, run `zylos init` again so the route follows.
+
+## HTTP or HTTPS
+
+```bash
+zylos config set protocol http     # Serve plain HTTP
+zylos config set protocol https    # Back to automatic HTTPS
+```
+
+Changing the protocol rewrites the Caddyfile and reloads Caddy. Use `http` when TLS ends in front of the server, for example behind Cloudflare with Flexible SSL, where Caddy's own HTTPS would cause a redirect loop. (With Cloudflare, setting SSL mode to Full and keeping `https` also works.)
+
+## Component routes
+
+A component that needs to receive web requests declares its routes in its `SKILL.md`. `zylos add` adds them to the Caddyfile, `zylos upgrade` updates them and `zylos uninstall` removes them. Each component's routes sit in a marked block:
+
+```
+# BEGIN zylos-component:<name>
+...
+# END zylos-component:<name>
+```
+
+Do not edit inside these blocks: an upgrade regenerates them and keeps only the port of an existing route.
+
+If Caddy is not available, `zylos add` prints the snippet for you to add inside your own web server's site block.
+
+## File sharing
+
+Files in `~/zylos/http/public/` are served from the root of your domain:
 
 ```bash
 cp report.pdf ~/zylos/http/public/
-# Access at: https://your-domain.com/report.pdf
+# https://<your-domain>/report.pdf
 ```
 
-## Component Routes
+- `.md` files are served as plain text.
+- `.git`, `.env`, `*.db` and `*.json` files are never served.
+- Responses carry `X-Robots-Tag: noindex, nofollow`, asking search engines not to index them.
 
-When you install a component that needs HTTP access (like Lark webhooks), Zylos automatically manages reverse proxy routes. No manual configuration needed.
+Anything else in this directory is public to anyone who has the URL.
+
+## Files
+
+| Item | Path |
+|------|------|
+| Caddy binary | `~/zylos/bin/caddy` |
+| Caddyfile | `~/zylos/http/Caddyfile` |
+| Public files | `~/zylos/http/public/` |
+| Access log | `~/zylos/http/caddy-access.log` (rotated at 10 MB, 3 files kept) |
+| Domain and protocol | `~/zylos/.zylos/config.json` |
+| Service | PM2 `caddy` |
+
+## Troubleshooting
+
+```bash
+pm2 logs caddy                     # Caddy's own log
+zylos logs caddy                   # Follow the access log
+~/zylos/bin/caddy validate --config ~/zylos/http/Caddyfile --adapter caddyfile
+pm2 reload caddy                   # Apply manual Caddyfile edits
+```
+
+**Certificate errors.** Check that the domain's DNS record points at this server and that port 80 is reachable; Let's Encrypt validates through it.
+
+**Caddy cannot bind port 80 or 443.** Another web server may be using the port; stop it. On Linux, Caddy also needs permission to bind low ports. If the binary was replaced, grant it again:
+
+```bash
+sudo setcap cap_net_bind_service=+ep ~/zylos/bin/caddy
+```
+
+**Redirect loop behind Cloudflare.** See [HTTP or HTTPS](#http-or-https).

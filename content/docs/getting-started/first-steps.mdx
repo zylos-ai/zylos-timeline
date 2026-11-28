@@ -1,0 +1,109 @@
+---
+title: First Steps
+description: After installing, open Dashboard, talk to your agent, add a chat channel and check that everything runs.
+---
+
+This page assumes `zylos init` has finished. If not, start with [Installation](/docs/getting-started/installation).
+
+## 1. Open Dashboard and sign in
+
+At the end of `zylos init`, the terminal shows the Dashboard address and a password that is shown only once.
+
+- **With a domain** (Caddy configured with `--domain`): open `https://<your-domain>/dashboard/`.
+- **Without a domain**: Dashboard listens on `http://127.0.0.1:3470/`. This address works only on the machine itself.
+
+If you did not save the password, or init did not show one (quiet mode and Docker never print it), create a new one:
+
+```bash
+zylos dashboard reset-password
+```
+
+It prints a new password once and signs out every existing browser session. See [Dashboard](/docs/dashboard) for ports, domains and what each area does.
+
+## 2. Say hello in the Origin conversation
+
+Open **Conversations**. The first row, **Origin**, is a fixed conversation with your agent's main session. Type a message and press Enter (Shift + Enter adds a new line).
+
+Good first messages:
+
+- Introduce yourself and tell the agent how you want it to work with you. It saves this to memory.
+- Ask it what it can do on this machine.
+- Ask for a small scheduled task, for example a reminder in ten minutes.
+
+Origin also receives system alerts until you choose another alert destination, and it handles scheduled work that has no conversation of its own. For a longer piece of work, start a **New conversation**: it runs in its own session, in parallel with Origin. See [Conversations](/docs/dashboard/conversations).
+
+## 3. Talk from the terminal (optional)
+
+Two terminal commands reach the agent without a browser:
+
+```bash
+zylos shell
+```
+
+`zylos shell` is a simple chat prompt in your terminal. Type a message and wait for the reply. Exit with `/quit`, `/exit`, `/q` or Ctrl+D.
+
+```bash
+zylos attach
+```
+
+`zylos attach` opens the agent's own terminal session (in multi-session mode, Origin's session). You see exactly what the runtime is doing. Detach with Ctrl+B, then D, and the agent keeps running. Anything you type there goes straight to the runtime, so use it mainly to watch.
+
+In multi-session mode an idle Origin may be asleep. `zylos attach` then says so instead of opening a terminal; send Origin a message to wake it.
+
+## 4. Add a chat channel
+
+Channels let you reach the agent from a messaging app. List what is available, then install one:
+
+```bash
+zylos search
+zylos add telegram
+```
+
+Each channel needs credentials from its platform, such as a bot token. Follow the channel's guide: [Telegram](/docs/channels/telegram), [Lark](/docs/channels/lark), or [all channels](/docs/channels).
+
+Each chat (a DM, a group or a forum topic) becomes its own session in multi-session mode. Its history also appears in Dashboard under **Conversations → External channels**, read only.
+
+## 5. Check the status
+
+```bash
+zylos status
+```
+
+The output has two parts:
+
+- **Zylos Status**: the session mode (`multi` or `single`), the Origin session and any other active sessions with their state, and the health of each runtime.
+- **Services (PM2)**: `scheduler`, `c4-dispatcher`, `activity-monitor` and `zylos-dashboard` must be `online`. Installed channels appear here too. `caddy` is optional.
+
+Other useful commands:
+
+| Command | Use it to |
+|---|---|
+| `zylos logs [activity\|scheduler\|caddy\|pm2]` | Read service logs |
+| `zylos restart` | Restart the core background services (activity monitor, scheduler, message dispatcher); Dashboard, Caddy and channels are not restarted |
+| `zylos doctor` | Diagnose the installation and repair what it can |
+| `zylos list` | List installed components |
+
+Dashboard shows the same information in **Overview** and **Settings**.
+
+## 6. Optional settings
+
+- **Notification language.** System notices can be in English or Chinese: `zylos config set language en` (or `zh`), or Dashboard **Settings → This machine**.
+- **Time zone.** Scheduled tasks use the instance time zone. Change it in Dashboard **Settings → This machine**.
+- **Runtime.** Switch between Claude Code, Codex and Antigravity at any time. See [AI runtimes](/docs/getting-started/runtimes).
+
+## Next
+
+<Cards>
+  <Card title="Dashboard" href="/docs/dashboard">
+    Every area of Dashboard, sign-in and session modes.
+  </Card>
+  <Card title="Channels" href="/docs/channels">
+    Connect Telegram, Lark and other platforms.
+  </Card>
+  <Card title="Components" href="/docs/components">
+    Add capabilities such as browser automation.
+  </Card>
+  <Card title="Troubleshooting" href="/docs/operations/troubleshooting">
+    What to do when something does not work.
+  </Card>
+</Cards>

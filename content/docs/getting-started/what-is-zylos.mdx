@@ -1,24 +1,45 @@
 ---
 title: What is Zylos
-description: A self-hosted AI companion that persists, remembers, and acts autonomously.
+description: What Zylos adds to an AI agent, and what you can do with it.
 ---
 
-Zylos is a self-hosted AI companion framework with persistent memory, multi-channel communication, and autonomous capabilities — built for individuals and teams.
+## The problem
 
-## Key Capabilities
+AI coding agents such as Claude Code and Codex can read, write and run almost anything on a computer. On their own, though, they start every session from nothing. They do not remember yesterday, they cannot message you, and they do nothing until someone types into their terminal. If the process stops, nobody restarts it.
 
-- **Persistent Memory** -- Structured, tiered memory system that retains your preferences, projects, and context across sessions.
-- **Multi-Channel** -- Connect Telegram, Lark, Slack, WhatsApp, web console, and more. All channels share the same context.
-- **Autonomous Scheduling** -- Set tasks, reminders, and recurring actions. Zylos wakes itself up at the right time.
-- **Self-Monitoring** -- Detects service failures and can self-heal or alert you.
-- **Modular Components** -- Install only what you need. Build custom skills for anything else.
+## What Zylos adds
 
-## What You Can Do With It
+Zylos runs the agent on your own Linux server or Mac and gives it what it needs to work for you over days and weeks.
 
-- Get a morning briefing of your calendar, tasks, and anything Zylos noticed overnight
-- Say "remind me to check the deployment in 2 hours" -- and it will
-- Add Zylos to a group chat to answer questions, track decisions, and maintain shared context
-- Ask it to research a topic and report back with findings
-- Tell it something once and never repeat yourself -- it remembers
+| | What it means for you |
+|---|---|
+| **Memory** | Your agent keeps its identity, your preferences, ongoing projects and decisions in files on your machine. It reloads them when a session starts, so restarts and long conversations do not wipe what it knows. |
+| **Scheduler** | Ask for a reminder, a recurring report or a check later today. The scheduler wakes the agent at the right time, also while you are away. |
+| **Channels** | Talk to the agent in Dashboard, or install a channel such as Telegram or Lark and talk to it in the chat apps you already use. |
+| **Self-maintenance** | A guardian service watches the agent, restarts it when it stops and runs regular health checks. Alerts reach you when something needs attention. |
+| **Multi-session** | Each DM, group chat, forum topic and Dashboard conversation gets its own session, so several conversations can run at once without mixing their context. All sessions share one identity, one memory and one set of skills, and they can hand work to each other. |
+| **Dashboard** | A browser app installed with Zylos: conversations with your agent, live state, usage and cost, schedules, memory files and settings. |
 
-Ready to start? Jump to [installation](/docs/getting-started/installation).
+Zylos works with three AI runtimes: Claude Code (the default), Codex and Antigravity. You can switch between them later and keep your memory, skills and channels. See [AI runtimes](/docs/getting-started/runtimes).
+
+Because the agent can write code, it can also extend itself: install components from the Zylos registry, write new skills and connect new services when you ask it to.
+
+## What you can do with it
+
+- Get a morning summary of your calendar, tasks and anything the agent noticed overnight.
+- Say "remind me to check the deployment in two hours", and get the reminder in your chat app.
+- Add the agent to a team group chat to answer questions, track decisions and keep shared context.
+- Ask it to research a topic in a separate Dashboard conversation and report back when it is done.
+- Tell it something once. It writes it to memory and does not need to be told again.
+
+## Where it runs
+
+Zylos runs on a machine you control. Memory, message history, schedules and configuration are stored there, under `~/zylos/`. The AI runtime sends conversation content to its model provider (Anthropic, OpenAI or Google), as it does when you use that runtime directly.
+
+The agent runs with full access as the user who installed it: it can run commands, read and write files and use the network. Install it only in an environment you trust, and only let people you trust talk to it. See [Security](/docs/operations/security).
+
+## Open source, built by OpenMax
+
+Zylos is open source under the MIT license and is the core of [OpenMax](https://openmax.com), the Human x Agent collaboration platform. If you want a managed agent instead of running your own, OpenMax provides one.
+
+Ready to start? Go to [Installation](/docs/getting-started/installation).

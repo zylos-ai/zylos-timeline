@@ -1,124 +1,154 @@
 ---
 title: Telegram
-description: Connect Zylos to Telegram for mobile and desktop messaging.
+description: Connect Zylos to a Telegram bot for private chats, groups and forum topics.
 ---
 
-The Telegram channel lets you chat with Zylos through a Telegram bot. It uses long polling (no webhook needed), so it works behind firewalls and NATs without any port forwarding.
+The Telegram channel lets you talk to Zylos through your own Telegram bot, in private chats, groups and forum topics. It uses long polling, so the server needs no public domain, open port or webhook.
 
-**Estimated setup time:** 5 minutes
+**Setup time:** about 5 minutes.
 
-## Prerequisites
+## Before you start
 
 - A Telegram account
-- Zylos installed and running on your server
+- Zylos installed and running (`zylos status` shows the core services online)
 
-## Step 1: Create a Telegram Bot
+## Step 1: Create a bot
 
-1. Open Telegram and search for **@BotFather**
-2. Send `/newbot`
-3. Enter a display name for your bot (e.g., "Zylos")
-4. Enter a username (must end with `bot`, e.g., `my_zylos_bot`)
-5. BotFather will give you a **Bot Token** -- copy it and keep it safe
+1. In Telegram, open **@BotFather**.
+2. Send `/newbot`.
+3. Enter a display name (for example "Zylos").
+4. Enter a username. It must end in `bot`, for example `my_zylos_bot`.
+5. BotFather replies with a **bot token**. Copy it and keep it private: anyone with the token controls the bot.
 
-> The Bot Token looks like: `110201543:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw`
+Optional: `/setdescription` and `/setuserpic` in BotFather set the bot's description and avatar.
 
-**Optional:** Customize your bot with BotFather:
-- `/setdescription` -- Set the bot's description
-- `/setuserpic` -- Upload an avatar
-
-## Step 2: Install the Telegram Component
+## Step 2: Install the component
 
 ```bash
 zylos add telegram
 ```
 
-The installer will prompt you for your Bot Token. Paste the token from BotFather when asked.
+The installer shows the component, asks you to confirm, and then asks for `TELEGRAM_BOT_TOKEN`. Paste the token from BotFather. The installer then:
 
-If you already have another channel connected, you can also tell Zylos directly in chat: "Add the Telegram component" and it will run the same command for you.
+1. Downloads the component and installs its dependencies
+2. Saves the token to `~/zylos/.env`
+3. Creates the data directory `~/zylos/components/telegram/`
+4. Starts the PM2 service `zylos-telegram`
 
-The installer will:
-1. Download the component from the Zylos GitHub repository
-2. Set up the PM2 service (`zylos-telegram`)
-3. Ask for your Bot Token and save it to `~/zylos/.env`
+You can also ask the agent in Dashboard's Origin conversation: "Add the Telegram component". It shows what it will install, waits for your confirmation, and then asks you for the token.
 
-## Step 3: Configure Access Control
+## Step 3: Claim the bot
 
-By default, the bot only responds to the **owner** (the first person who messages it). You can change this through Zylos or the component's admin CLI.
+1. In Telegram, find your bot by its username.
+2. Tap **Start** or send any message.
 
-**Through Zylos (easiest):**
+**The first person to message the bot becomes its owner.** Do this yourself, right after installation. Zylos replies, and the channel is ready.
 
-Just tell Zylos in any connected channel:
-
-```
-Set the Telegram DM policy to allowlist
-Add @username to the Telegram allowlist
-```
-
-**Through the admin CLI:**
-
-Each component includes an admin CLI. Available commands:
+Check that it worked:
 
 ```bash
-# View current configuration
-zylos-telegram show
-
-# Set DM policy
-zylos-telegram set-dm-policy allowlist
-
-# Allow a specific user by username or chat ID
-zylos-telegram add-dm-allow @username
-
-# Open DMs to everyone (use with caution)
-zylos-telegram set-dm-policy open
-
-# Group policy
-zylos-telegram set-group-policy allowlist
+pm2 status zylos-telegram
 ```
 
-> See [Extending Zylos](/docs/extending) for how to locate and run component admin CLIs.
+The service should be `online`. If the bot stays silent, see [Troubleshooting](#troubleshooting).
 
-Access policies:
-- `owner` -- Only the owner can DM the bot (default)
-- `allowlist` -- Owner + whitelisted users
-- `open` -- Anyone can DM the bot
+## Who can talk to the bot
 
-## Step 4: Start Chatting
+Private chats and groups have separate policies. By default only the owner can use private chat, and groups work only where they are configured.
 
-1. Open Telegram and find your bot by its username
-2. Tap **Start** or send `/start`
-3. Send a message -- Zylos will respond
+**Private chats** (`dmPolicy`):
 
-## Group Chats
+| Policy | Who can DM the bot |
+|--------|--------------------|
+| `owner` | Only the owner (default) |
+| `allowlist` | The owner and users in `dmAllowFrom` |
+| `open` | Anyone |
 
-You can add Zylos to Telegram group chats:
+**Groups** (`groupPolicy`):
 
-1. Add the bot to a group
-2. The bot responds when **@mentioned** by default
-3. Configure per-group behavior through the admin CLI
+| Policy | Where the bot works |
+|--------|---------------------|
+| `allowlist` | Only configured groups (default) |
+| `open` | Any group |
+| `disabled` | No groups, including for the owner |
 
-Group modes:
-- `mention` -- Only responds when @mentioned (default)
-- `smart` -- Responds to @mentions and contextually relevant messages
+The easiest way to change access is to ask the agent, for example "Add @alice to the Telegram allowlist" or "Make this group a smart group".
+
+## Groups
+
+**Adding the bot to a group:**
+
+- If the **owner** adds the bot, the group is configured automatically, open only to the owner. The bot stays silent on joining. Ask the agent to allow more members when you want them to use it.
+- If **someone else** adds the bot, the group is not configured. The owner receives a private message with the command to add it.
+
+**Group modes:**
+
+- `mention`: the bot answers only when @mentioned
+- `smart`: the bot receives every message in the group, without an @mention
+
+When the owner @mentions the bot in a text message, it replies even in a group that is not configured, unless `groupPolicy` is `disabled`.
+
+**Forum topics:** in a forum group, each topic gets its own session, so separate topics keep separate threads of work. Ordinary groups and the forum's General area count as one conversation. See [Sessions](/docs/architecture/sessions).
+
+## Admin CLI
+
+The agent uses the component's admin CLI when you ask it to change access. You can run it yourself:
+
+```bash
+ADM="node ~/zylos/.claude/skills/telegram/src/admin.js"
+
+$ADM show                                      # Full configuration
+$ADM show-owner                                # Current owner
+$ADM set-dm-policy <open|allowlist|owner>      # Private chat policy
+$ADM add-dm-allow <chat_id_or_username>        # Allow a user to DM
+$ADM remove-dm-allow <chat_id_or_username>
+$ADM list-groups
+$ADM add-group <chat_id> <name> [mention|smart]
+$ADM remove-group <chat_id>
+$ADM set-group-policy <disabled|allowlist|open>
+$ADM set-group-mode <chat_id> <mention|smart>
+$ADM set-group-allowfrom <chat_id> <id1,id2>   # Allowed senders in one group
+$ADM help                                      # All commands
+```
+
+Restart the service after changes:
+
+```bash
+pm2 restart zylos-telegram
+```
+
+Policy values are lowercase and case-sensitive. A group's `allowFrom` list matches numeric Telegram user IDs only; a `@username` entry there never matches. The agent can look up a member's numeric ID from the group's message log.
 
 ## Troubleshooting
 
-### Bot doesn't respond
-- Check the service is running: `pm2 status zylos-telegram`
-- Check logs: `pm2 logs zylos-telegram --lines 50`
-- Verify the Bot Token in `~/zylos/.env`
+**The bot does not reply**
 
-### "Unauthorized" errors
-- The Bot Token may have been revoked. Generate a new one with BotFather and update `~/zylos/.env`
+- Check the service: `pm2 status zylos-telegram`
+- Read the log: `pm2 logs zylos-telegram --lines 50`
+- Check that `TELEGRAM_BOT_TOKEN` is set in `~/zylos/.env`
+- Check that you are the owner, or allowed by the current policy: `node ~/zylos/.claude/skills/telegram/src/admin.js show`
 
-### Behind a proxy
-- Set `HTTPS_PROXY` in `~/zylos/.env` if your server needs a proxy for outbound HTTPS connections
+**The token was revoked or regenerated**
 
-## Configuration Reference
+Update `TELEGRAM_BOT_TOKEN` in `~/zylos/.env`, then run `pm2 restart zylos-telegram`.
 
-| Setting | Location | Description |
-|---------|----------|-------------|
-| `TELEGRAM_BOT_TOKEN` | `~/zylos/.env` | Bot token from BotFather |
-| `dmPolicy` | `config.json` | DM access policy: `owner`, `allowlist`, `open` |
-| `groupPolicy` | `config.json` | Group access policy |
-| Config file | `~/zylos/components/telegram/config.json` | Full runtime configuration |
-| PM2 service | `zylos-telegram` | Service name for pm2 commands |
+**Telegram is blocked on your network**
+
+Add a proxy to `~/zylos/.env` and restart the service:
+
+```bash
+TELEGRAM_PROXY_URL=http://your-proxy-host:port
+```
+
+## Reference
+
+| Item | Location |
+|------|----------|
+| `TELEGRAM_BOT_TOKEN` | `~/zylos/.env`. Bot token from BotFather (required) |
+| `TELEGRAM_PROXY_URL` | `~/zylos/.env`. Proxy for Telegram API traffic (optional) |
+| Configuration | `~/zylos/components/telegram/config.json`: `dmPolicy`, `dmAllowFrom`, `groupPolicy`, `groups` |
+| Group context | `message.context_messages` in `config.json` (default `5`), or `historyLimit` per group |
+| Message logs | `~/zylos/components/telegram/logs/` |
+| Downloaded media | `~/zylos/components/telegram/media/` |
+| Service | PM2 `zylos-telegram` |
+| Source | [zylos-ai/zylos-telegram](https://github.com/zylos-ai/zylos-telegram) |

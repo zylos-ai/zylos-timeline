@@ -1,5 +1,10 @@
 {
   "title": "快速入门",
   "defaultOpen": true,
-  "pages": ["what-is-zylos", "installation", "showcase"]
+  "pages": [
+    "what-is-zylos",
+    "installation",
+    "first-steps",
+    "runtimes"
+  ]
 }

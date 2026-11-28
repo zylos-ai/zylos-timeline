@@ -1,48 +1,81 @@
 ---
 title: 渠道
-description: 将 Zylos 连接到你已在使用的消息平台。
+description: Zylos 如何与你沟通，以及可以接入哪些消息平台。
 ---
 
-渠道将你的 Zylos Agent 连接到各个消息平台。所有渠道共享同一记忆和对话上下文——一个 AI，全平台覆盖。
+渠道就是你联系 Zylos Agent 的途径。Dashboard 对话是内置的；其他渠道（Telegram、Lark、Slack 等）都是组件，一条命令即可安装。
 
-## 可用渠道
+## 渠道的工作方式
 
-| 渠道 | 类型 | 安装方式 |
-|---------|------|---------|
-| **[Web 控制台](/docs/channels/web-console)** | 内置 | 随 Zylos 附带 |
-| **[Telegram](/docs/channels/telegram)** | 官方 | `zylos add telegram` |
-| **[Lark](/docs/channels/lark)**（国际版） | 官方 | `zylos add lark` |
-| **飞书**（中国大陆） | 官方 | `zylos add feishu` |
-| **Slack** | 官方 | `zylos add slack` |
-| **WhatsApp** | 官方 | `zylos add whatsapp` |
-| **企业微信（WeCom）** | 官方 | `zylos add wecom` |
-| **钉钉（DingTalk）** | 官方 | `zylos add dingtalk` |
-| **[HXA-Connect](/docs/channels/hxa-connect)** | 社区 | `zylos add hxa-connect` |
-
-搜索更多渠道：`zylos search`
-
-## 渠道的工作原理
-
-所有渠道通过 C4 通信桥汇入同一对话流：
+所有渠道的消息都经过 **C4 通信桥**。它是外部世界与 Agent 之间唯一的网关：
 
 ```
-Web Console ┐
-Telegram ───┤
-Lark ───────┤
-Slack ──────┼── C4 Communication Bridge ── Zylos Agent
-WhatsApp ───┤
-DingTalk ───┤
-  ...       ┘
+Dashboard conversations ┐
+Telegram ───────────────┤
+Lark ───────────────────┼── C4 communication bridge ── Zylos agent
+Slack ──────────────────┤
+  ...                   ┘
 ```
 
-- **统一记忆，跨渠道共享** -- 无论你通过哪个渠道交流，Agent 都能记住一切
-- **渠道感知回复** -- 回复会通过消息来源的渠道原路返回
-- **同时接入多渠道** -- 可同时运行任意数量的渠道
+- **处处都是同一个 Agent。** 所有渠道连接的都是同一个 Agent：同一个身份、同一份记忆、同一套技能。
+- **每个对话有自己的会话。** 在默认的多会话模式下，每个私聊、群聊、论坛话题和 Dashboard 对话都有独立的会话，并行运行，参与者只能看到自己所在的对话。详见[会话](/zh/docs/architecture/sessions)。
+- **从哪来，回哪去。** 回复总是沿着来信的路径发回。
+- **所有消息都有记录。** 通信桥把每条消息存入 SQLite，之后可以查询。详见[通信桥](/zh/docs/architecture/communication-bridge)。
 
-## 快速开始
+## 内置：Dashboard 对话
+
+Dashboard 随 Zylos 一起安装。在它的对话界面里可以直接在浏览器中和 Agent 聊天，固定的 **Origin** 对话是你和 Agent 之间的专线。无需额外安装，详见 [Dashboard 对话](/zh/docs/dashboard/conversations)。
+
+## 官方渠道组件
+
+以下渠道组件收录在官方组件库中。运行 `zylos search` 可查看最新列表。
+
+| 渠道 | 连接对象 | 安装 |
+|------|----------|------|
+| **[Telegram](/zh/docs/channels/telegram)** | Telegram 机器人 | `zylos add telegram` |
+| **[Lark](/zh/docs/channels/lark)** | Lark（国际版） | `zylos add lark` |
+| **飞书（Feishu）** | 飞书（中国大陆），支持 WebSocket 和 Webhook 两种模式 | `zylos add feishu` |
+| **微信（WeChat）** | 个人微信号，扫码登录，支持多账号 | `zylos add wechat` |
+| **企业微信（WeCom）** | 企业微信，供企业账号使用 | `zylos add wecom` |
+| **Slack** | Slack（Socket Mode 和 Webhook） | `zylos add slack` |
+| **钉钉（DingTalk）** | 钉钉（Stream 模式） | `zylos add dingtalk` |
+| **Discord** | Discord（Gateway）：私信、服务器、子区 | `zylos add discord` |
+| **WhatsApp** | WhatsApp Web，扫码登录 | `zylos add whatsapp` |
+| **WhatsApp Business** | WhatsApp Business 官方 Cloud API，私信 | `zylos add whatsapp-business` |
+| **LINE** | LINE Messaging API | `zylos add line` |
+| **Microsoft Teams** | Microsoft Teams | `zylos add ms-teams` |
+| **Zalo** | Zalo Bot Platform | `zylos add zalo` |
+| **Zalo（个人号）** | 个人 Zalo 账号（非官方接口） | `zylos add zalo-personal` |
+
+微信和企业微信是两个不同的组件：个人号用 `wechat`，企业账号用 `wecom`。Lark 和飞书同样是两个独立组件。
+
+组件库中还有一些组件，连接的不是人，而是其他 Agent 或任务系统：
+
+| 组件 | 连接对象 | 安装 |
+|------|----------|------|
+| **A2A** | 与其他 Agent 点对点通信（A2A v1.0） | `zylos add a2a` |
+| **HXA-Connect** | 基于 WebSocket 的机器人间通信渠道 | `zylos add hxa-connect` |
+| **Multica** | Multica 任务平台：把派发的任务接入 Agent | `zylos add multica` |
+
+## 接入渠道
+
+在命令行安装：
 
 ```bash
-zylos add <channel-name>
+zylos add <name>
 ```
 
-每个渠道都有独立的配置指南，从上方选择对应渠道查看详情。
+安装程序会显示组件信息并请你确认，然后询问组件所需的凭据（比如机器人 Token），最后启动服务。每个渠道都作为独立的 PM2 服务运行，名称为 `zylos-<name>`。
+
+也可以在已经接入的任何渠道里直接告诉 Agent，比如在 Origin 对话里说：“安装 Telegram 组件”。Agent 会先说明要安装什么，等你确认后再执行。
+
+分步指南：
+
+- [Telegram](/zh/docs/channels/telegram)
+- [Lark](/zh/docs/channels/lark)
+
+其他渠道在平台侧的配置方法，见对应组件仓库的 README 和 `SKILL.md`。所有组件的安装、升级和卸载方式都相同，详见[管理组件](/zh/docs/components/managing-components)。
+
+## 自建渠道
+
+任何消息系统都可以做成渠道。渠道组件把收到的消息交给 C4 通信桥，再把 Agent 的回复发出去；它和官方渠道一样拥有独立会话、消息记录和共享记忆。详见[扩展 Zylos](/zh/docs/extending)。

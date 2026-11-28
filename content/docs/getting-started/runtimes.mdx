@@ -1,0 +1,101 @@
+---
+title: AI Runtimes
+description: Choose between Claude Code, Codex and Antigravity, sign in, and switch runtimes without losing memory.
+---
+
+The runtime is the AI agent CLI that Zylos runs and keeps alive: it does the thinking, reads and writes files and runs commands. Zylos supplies the memory, scheduling, channels and supervision around it. Three runtimes are supported:
+
+| Runtime | Name in commands | Sign-in options | Notes |
+|---|---|---|---|
+| **Claude Code** (Anthropic) | `claude` | Browser login, setup token, API key, Bearer token | Default. Full Dashboard features. |
+| **Codex** (OpenAI) | `codex` | Browser login, device login, API key | Codex CLI v0.129.0 or later required, 0.146 or later recommended. |
+| **Antigravity** (Google) | `agy` | Gemini API key only | Zylos installs the Antigravity CLI when you choose it. Fewer Dashboard features (see below). |
+
+## Choose a runtime at install
+
+Interactive `zylos init` asks which runtime to use. For a scripted install, pass `--runtime`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/install.sh | bash -s -- --runtime codex
+```
+
+`zylos init` installs both the Claude Code and Codex CLIs if they are missing. The Antigravity CLI is installed automatically when you choose `agy`.
+
+## Sign in
+
+### Claude Code
+
+| Method | How |
+|---|---|
+| Browser login (Claude subscription) | Interactive init offers it; or run `claude auth login`, then retry |
+| Setup token (Claude subscription, headless servers) | `--setup-token <token>` or `CLAUDE_CODE_OAUTH_TOKEN`. The token starts with `sk-ant-oat`. Create one as described in [Claude Code authentication](https://code.claude.com/docs/en/authentication). |
+| API key (usage billing) | `--api-key <key>` or `ANTHROPIC_API_KEY`, sent in the `x-api-key` header |
+| Bearer token (compatible endpoints) | `zylos init --auth-token <token>` or `ANTHROPIC_AUTH_TOKEN`, sent as `Authorization: Bearer` |
+| Custom endpoint | `--base-url <url>` or `ANTHROPIC_BASE_URL`, together with an API key or Bearer token |
+
+Use one Claude credential type: `--setup-token`, `--api-key` and `--auth-token` are mutually exclusive.
+
+### Codex
+
+| Method | How |
+|---|---|
+| Browser login | `codex login`, then retry |
+| Device login (headless servers) | `zylos auth codex --device-code` |
+| API key | `--codex-api-key <key>` or `OPENAI_API_KEY` |
+| Custom endpoint | `--codex-base-url <url>` or `OPENAI_BASE_URL`; the URL usually ends in `/v1` |
+
+### Antigravity
+
+Antigravity accepts only a Gemini API key. Set `GEMINI_API_KEY` in the instance environment, or save a key while switching:
+
+```bash
+zylos runtime agy --save-apikey <key>
+```
+
+Personal Google AI Pro or Ultra subscription login and Vertex are not supported. The key check needs `curl` on the `PATH`.
+
+## Switch runtimes
+
+```bash
+zylos runtime status     # show the current default runtime
+zylos runtime codex      # make Codex the default
+```
+
+Switching changes the default runtime for the whole instance. Your memory, skills and channels are preserved; Zylos rebuilds the agent's instructions for the new runtime, and sessions that start afterwards run on it.
+
+If running sessions would be interrupted, the command stops and lists them:
+
+```text
+Error [CONFIRMATION_REQUIRED]: This change may interrupt origin. Rerun zylos runtime codex with --yes to confirm.
+```
+
+Rerun with `--yes` to restart those sessions on the new runtime now. A session that is in the middle of an answer is interrupted.
+
+You can save credentials in the same step:
+
+```bash
+zylos runtime claude --save-apikey <anthropic-api-key>
+zylos runtime claude --save-setup-token <setup-token>
+zylos runtime claude --save-base-url https://claude-proxy.example.com
+zylos runtime codex --save-apikey <openai-api-key>
+zylos runtime codex --save-base-url https://proxy.example.com/v1
+```
+
+Before switching, Zylos checks that the target runtime can sign in. If the check fails:
+
+| Result | Meaning | What to do |
+|---|---|---|
+| `AUTH_FAILED` | Credentials rejected or not logged in | Sign in again with `zylos auth claude` or `zylos auth codex`, or save a new key (Antigravity: `zylos runtime agy --save-apikey <key>`) |
+| `AUTH_NOT_CONFIRMED` | The check could not reach the provider | Check the network or proxy, then retry |
+
+`--no-validate` skips this check. Use it only when the runtime cannot be checked yet, for example behind a gateway you are still setting up.
+
+You can also switch from Dashboard: **Settings → AI settings** sets the default engine and model and upgrades the runtime CLI.
+
+## Per-conversation runtime and model
+
+In multi-session mode, a conversation can use a different runtime or model from the default. Set it in the conversation's AI engine and model settings in Dashboard. A conversation with its own setting keeps it when the default changes; the others follow the default.
+
+## Antigravity limits
+
+Antigravity support is new. It does not yet offer model and effort overrides, Dashboard usage history and cost views, or cost tracking. Dashboard's process, system, communication and scheduler monitoring work with every runtime.

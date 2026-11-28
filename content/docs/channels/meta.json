@@ -1,5 +1,9 @@
 {
   "title": "Channels",
   "defaultOpen": true,
-  "pages": ["index", "web-console", "telegram", "lark", "hxa-connect"]
+  "pages": [
+    "index",
+    "telegram",
+    "lark"
+  ]
 }

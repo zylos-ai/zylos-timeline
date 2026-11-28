@@ -1,75 +1,78 @@
 ---
 title: Security
-description: How Zylos protects credentials, controls access, and maintains security boundaries.
+description: Who can control your agent, how Dashboard and channels are protected, and how credentials are handled.
 ---
 
-Zylos runs on your server with full system access. Here's how it keeps things secure.
+A Zylos agent acts on its own: it runs commands, edits files and sends messages. Security in Zylos is mostly about two questions: **who can give the agent instructions**, and **what the agent will share with whom**.
+
+## What the agent can do
+
+The agent runs with the permissions of the user account that installed Zylos. By default it works without permission prompts (`CLAUDE_BYPASS_PERMISSIONS=true` in `~/zylos/.env`), so it can do anything that account can do.
+
+Treat that account accordingly: run Zylos on a machine or user account dedicated to it, and do not give that account access you would not give the agent.
+
+## The owner
+
+Each agent has one **owner**, recorded in the agent's memory. The owner's identity decides what the agent will do for whom:
+
+- Only the owner receives internal details such as file paths, component names, memory structure and operational information. Others asking how the agent works get a general answer.
+- Before installing, upgrading or removing components, deleting data, or anything else that is hard to undo, the agent describes the action and waits for confirmation.
+- When a request is relayed from another conversation, it carries the permissions of the person who made it, not the owner's.
+
+**Dashboard is the owner's channel.** Its login password is the trust boundary: messages in Dashboard always have owner trust. If no owner is recorded yet and your first conversation is in Dashboard, the agent asks your name and records you as the owner.
+
+## Dashboard access
+
+- `zylos init` generates a random Dashboard password and shows it **once** (quiet and Docker installs do not print it; run `zylos dashboard reset-password` to get one). Only a hash is stored.
+- To set a new password, run `zylos dashboard reset-password` on the server (or `docker exec -it zylos zylos dashboard reset-password` in Docker). It shows the new password once and signs out every existing browser and API session.
+- By default Dashboard listens only on `127.0.0.1:3470`. It is reachable from outside only through Caddy at `https://<your-domain>/dashboard/`, if you configured a domain. See [HTTP Service](/docs/operations/http-service).
+- The Settings switch **Allow remote access to conversations and terminal** is off by default. While it is off, other Dashboards in a fleet cannot read or send in this instance's conversations or use its terminal.
+
+Keep the password out of files, shell history and chat.
+
+## Who can talk to the agent on each channel
+
+Each channel component has its own access policy. For Telegram and Lark:
+
+| Policy | Who can message the bot privately |
+|--------|-----------------------------------|
+| `owner` | Only the owner (default) |
+| `allowlist` | The owner and approved users |
+| `open` | Anyone |
+
+Groups have a separate policy (`allowlist` by default: only configured groups). On these channels **the first person to message the bot (on Lark, the first private message) becomes its owner**, so message your bot yourself right after installing it.
+
+Change access by asking the agent ("Add @alice to the Telegram allowlist") or with the component's admin CLI. See [Telegram](/docs/channels/telegram) and [Lark](/docs/channels/lark).
+
+## Privacy between conversations
+
+The agent is present in many conversations at once, and keeps them apart:
+
+- Each DM, group, topic and Dashboard conversation has its own session. Participants see only their own conversation.
+- A reply always goes back along the path of the incoming message.
+- Even the same person's conversations on different channels stay separate unless that person explicitly connects them.
 
 ## Credentials
 
-All secrets (API keys, tokens, passwords) are stored in a single protected environment file. This file is:
+- Secrets (API keys, tokens, passwords) live in `~/zylos/.env` or in component configuration. Zylos keeps `.env` readable only by its user (mode `0600`); `zylos doctor` resets it to `0600` if needed.
+- The agent never reveals secrets in groups, shared documents, logs or pushed commits. It shares a value only when the verified owner explicitly asks for it in a private channel.
+- Caddy's file server never serves `.git`, `.env`, `*.db` or `*.json` files from the public directory.
 
-- Never committed to git
-- Never exposed in group chats or shared documents
-- Never included in log output
-- Only readable by the system user running Zylos
+## Third-party code
 
-In a **private channel with the verified owner**, Zylos can share credential values when explicitly asked.
+Before running third-party skills or unfamiliar code, the agent checks it for unauthorized network calls, access to credentials or SSH keys, and behavior beyond what it claims to do. It reports anything suspicious before going ahead.
 
-## Owner Identity
+`zylos add` marks components from outside the official registry as **third-party, not verified by the Zylos team**.
 
-Zylos has a designated owner. The owner identity gates security decisions:
+## Logged-in browsers
 
-- Only the owner can request credential values
-- Only the owner can authorize destructive operations
-- Technical system details are shared only with the owner
+If the agent uses a browser that is logged in to your accounts, it performs only the actions you asked for, does not visit financial or account settings pages unless asked, and checks the page state before submitting anything.
 
-## Access Control
+## Checklist
 
-Each channel has its own access policy. Tell Zylos what you want:
-
-```
-Set the Telegram DM policy to allowlist
-Add @username to the Telegram allowlist
-```
-
-| Policy | Behavior |
-|--------|----------|
-| `owner` | Only the owner can message the bot (default) |
-| `allowlist` | Owner + approved users |
-| `open` | Anyone can message the bot |
-
-Each component also has an admin CLI for direct configuration. See individual channel pages for details.
-
-## Privacy Between Channels
-
-When Zylos handles messages from multiple channels:
-
-- Replies go to the correct channel only
-- Private conversation context is never leaked to group chats
-- Each channel's conversation is treated independently
-
-## Third-Party Code Review
-
-When installing third-party skills or components, Zylos reviews the source for:
-
-- Unauthorized network requests
-- Suspicious file operations (reading credentials, SSH keys)
-- Behavior that doesn't match the stated purpose
-
-Anything suspicious is flagged to the owner before execution.
-
-## Browser Safety
-
-If the browser component is installed with logged-in accounts:
-
-- Only explicitly requested actions are performed
-- Financial or account settings pages require explicit instruction
-- Actions are verified via screenshot before submission
-
-## Best Practices
-
-1. Use `allowlist` mode for channels exposed to untrusted users
-2. Review third-party skills before installation
-3. Use HTTPS (configured automatically during setup)
-4. Rotate credentials periodically
+1. Claim each channel bot yourself right after installing it.
+2. Keep `dmPolicy` at `owner` or `allowlist` unless you really want the bot open to everyone.
+3. Store the Dashboard password safely, and reset it if it may have leaked.
+4. Expose Dashboard only through HTTPS.
+5. Read third-party components before installing them.
+6. Put only files you mean to publish in `~/zylos/http/public/`: everything there is reachable by anyone with the URL.

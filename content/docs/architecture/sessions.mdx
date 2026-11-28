@@ -1,0 +1,130 @@
+---
+title: Sessions
+description: How Zylos runs one session per conversation, puts idle sessions to sleep, wakes them on the next message and hands unfinished work over between them.
+---
+
+A **session** is one running copy of the agent: a Claude Code, Codex or Antigravity process in its own tmux session, with its own context window. This page explains how Zylos decides which session handles a message, when sessions start and stop, and what carries over when a session is replaced. It is written for operators who want to understand the behavior they see; you do not need any of it to use Zylos.
+
+## Single and multi-session mode
+
+Zylos has two session modes:
+
+| | Multi-session (default) | Single-session |
+|---|---|---|
+| Sessions | One per conversation, running in parallel | One session, Origin, handles everything |
+| Privacy between conversations | Each session sees only its own conversation | All channels share one context |
+| Dashboard | You can start new conversations; each is its own session | Only the Origin conversation is writable; other conversations are read-only |
+| Messages between sessions | Sessions can send each other internal messages | Not available |
+
+New installs use multi-session mode. To install in single mode, pass `--session-mode single` to `zylos init` or to the install script. To change the mode of an existing instance:
+
+```bash
+zylos session-mode status
+zylos session-mode switch single   # or: multi
+```
+
+A switch keeps Origin running and stops the other sessions as soon as their in-flight deliveries settle, so an answer that is being written can be interrupted. Memory stays where it is, and queued messages are kept and delivered after the switch (in single mode, to Origin).
+
+## Session groups
+
+In multi-session mode every conversation address belongs to one **session group**, and each session group has at most one running session. The channel component decides how its conversations map to groups. Telegram, for example, gives each DM, each group and each forum topic its own group, and every Dashboard conversation you start is its own group. A channel that does not split its conversations has one group for the whole channel.
+
+All sessions are the same agent. They share one identity, one memory, one set of skills and the same standing instructions. What each group keeps for itself:
+
+- its conversation history,
+- its handoff file (unfinished work, see below),
+- its own rules (`memory/session-groups/<group>/rules.md`), loaded at the start of every session in that group,
+- an optional runtime and model override (set in Dashboard or with `zylos group runtime` / `zylos group model`).
+
+Participants only see their own conversation. A session replies only to addresses its group owns. When it needs to reach someone in another conversation, it sends an internal message to the session that owns that address and asks it to deliver. See [Communication bridge](/docs/architecture/communication-bridge#messages-between-sessions).
+
+### Origin
+
+**Origin** is the fixed main session group. It always exists, cannot be renamed or deleted, and:
+
+- owns the Origin conversation in Dashboard (the first row of your conversations, address `dashboard origin`),
+- receives work that belongs to no conversation, such as scheduled tasks without a reply target and memory review requests,
+- receives system alerts in its Dashboard conversation when no alert target is set or the alert channel fails,
+- is the only session in single-session mode.
+
+Like any other group, Origin sleeps when idle. Dashboard then shows it as "Sleeping"; the next message wakes it, and that first reply takes a little longer.
+
+## Life of a session
+
+```
+ message arrives ──► starting ──► working ⇄ idle ──► idle check ──► asleep
+       ▲                                                              │
+       └──────────────────────── next message ────────────────────────┘
+```
+
+**Start.** A group's session starts when a message or task for that group arrives. It does not run before then. The new session receives its startup context: identity, standing instructions (including the group's rules), the references index, the group's recent conversation since its last handoff, and onboarding on a fresh install.
+
+**Work.** Messages that arrive while the session is working are handed over as soon as it can accept input, so the agent can take them into account. Tasks marked to wait for idle wait until it has finished.
+
+**Sleep.** When a session has been idle for the idle timeout (55 minutes by default), the activity monitor first sends it an idle check. The agent verifies its unfinished work. If work is still running, the sleep is put off. A person's reply wakes the group by itself; for anything waiting on an outside system (a CI run, a deployment) the agent creates a one-time scheduled task that will wake this same group, and writes a handoff. The session is then stopped. Its memory and conversation history are kept. The agent can also ask to be released early when a conversation has clearly finished.
+
+**Wake.** The next message for the group starts a fresh session, which picks up the handoff and recent conversation.
+
+### When the machine is full
+
+By default, the number of sessions that can run at once depends on the machine's memory. When every slot is taken and another conversation needs one, Zylos puts the least recently used idle session to sleep, after the same check (it waits at most 60 seconds for the answer). Sessions active within the last 5 minutes (by default) are not chosen. If no session can be freed, the new message waits in the queue, and after about 10 seconds its sender receives a notice that the message was received and is queued. If the machine is close to running out of memory, the owner receives a low-memory alert, at most once every 30 minutes.
+
+### Changing the idle timeout
+
+In Dashboard, go to Settings and change **Reclaim idle sessions after** (5 to 1440 minutes). It applies at the next reclaim check, without a restart. The same value is stored as `session_hot_ttl_seconds` in `~/zylos/.zylos/config.json`.
+
+If you set `ZYLOS_SESSION_HOT_TTL_SECONDS` instead, it overrides the config value and makes the Dashboard setting read-only. Set it in the environment that starts the Zylos services, so both Dashboard and the activity monitor inherit it, and then restart both:
+
+```bash
+pm2 restart zylos-dashboard activity-monitor --update-env
+```
+
+`zylos restart` alone is not enough, because it does not restart Dashboard.
+
+## Handoff: carrying work across sessions
+
+A session's context does not survive when it is stopped or replaced. What carries over is the **handoff**: a Markdown file in which the outgoing session lists unfinished work, its state, running background tasks and what the next session should pick up.
+
+| Mode | Handoff file |
+|---|---|
+| Multi-session | `~/zylos/memory/session-groups/<group>/handoff.md` |
+| Single-session | `~/zylos/memory/handoff.md` |
+
+A session writes or updates its handoff:
+
+- when its context window fills up (by default at 75%, or 20% for models with a 1M-token window; the threshold can be adjusted per model), before it starts over with a fresh context,
+- during the idle check before it sleeps, when work is still waiting,
+- before an upgrade or runtime restart, naming any background work that will be interrupted.
+
+The next session in the group reads the handoff completely, checks real progress before repeating anything, and clears an item only when it is done or cancelled. Work that belongs to another conversation is handed to that conversation's session with an internal message rather than written into someone else's handoff.
+
+Longer-term knowledge does not belong in a handoff. That goes into shared [memory](/docs/architecture/memory).
+
+## When a session gets stuck or crashes
+
+The activity monitor watches every session:
+
+- If a session's process stops, it is restarted after about 5 seconds and told to catch up.
+- If a session receives a message and shows no AI activity for 15 minutes, the monitor interrupts it and asks it to continue. If it is still silent 3 minutes later, that session is restarted.
+- If the AI provider is unavailable (rate limit, failed authentication, outage), senders get a short status reply instead of silence.
+
+## Managing sessions
+
+Most of this is visible and adjustable in Dashboard, which shows every conversation, whether its session is working, idle or asleep, and its timeline. On the command line:
+
+| Task | Command |
+|---|---|
+| Show the mode and any switch in progress | `zylos session-mode status` |
+| Switch mode | `zylos session-mode switch single` or `multi` |
+| Watch Origin's terminal | `zylos attach` |
+| Read or change one group's runtime or model | `zylos group runtime get --group <group>`, `zylos group model ...` |
+| Let one group answer for another | `zylos host attach <group> --to <target>` |
+| End that arrangement | `zylos host detach <group>` |
+| List hosting arrangements | `zylos host list` |
+| Delete a conversation | `zylos group delete <group>` (previews first; add `--yes` to delete) |
+
+Changing a group's runtime or model with `set` first lists the running session it would restart. Run the command again with `--yes` to save and restart it.
+
+**Hosting** is useful when one conversation should temporarily answer for another. While it is active, messages and scheduled tasks for the source group go to the host, which can reply to the source's addresses. The owner is notified when hosting starts.
+
+**Deleting a conversation** is irreversible and needs multi-session mode. It removes that conversation's completed messages up to the previewed point. Shared memory, backups, scheduled tasks and usage records stay. Origin cannot be deleted. You can also delete conversations from the Dashboard conversation list.

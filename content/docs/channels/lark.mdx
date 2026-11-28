@@ -1,196 +1,234 @@
 ---
-title: Lark / Feishu
-description: Connect Zylos to Lark (international) or Feishu (飞书, China) for team communication.
+title: Lark
+description: Connect Zylos to Lark (international) for private chats and team groups.
 ---
 
-The Lark channel connects Zylos to Lark (international) or Feishu (飞书, China mainland). It works through a webhook -- Lark sends events to your server, and Zylos processes them through the C4 Communication Bridge.
+The Lark channel connects Zylos to **Lark**, the international edition (larksuite.com). The agent answers private chats and group @mentions, and can also work with Lark documents, sheets, calendar and other Lark tools.
 
-**Estimated setup time:** 10-15 minutes
+**Using Feishu (飞书, mainland China)?** Feishu is a separate component. Install it with `zylos add feishu`; this page does not apply to it.
 
-## Prerequisites
+By default the component receives events over a **persistent connection** that it opens to Lark. Your server needs no public domain, HTTPS certificate or open port. A [webhook mode](#webhook-mode-optional) is available if you prefer Lark to push events to your server.
 
-- A Lark or Feishu account with access to the developer console
-- Zylos installed and running on your server
-- A **domain name** with HTTPS pointed at your server (required for Lark webhooks). If you configured a domain during `zylos init`, Caddy automatically handles SSL certificates.
+**Setup time:** 10 to 15 minutes, plus any approval your Lark organization requires to publish an app.
 
-## Step 1: Create a Lark Application
+## Before you start
 
-1. Go to the developer console:
-   - **Lark:** [open.larksuite.com](https://open.larksuite.com)
-   - **Feishu:** [open.feishu.cn](https://open.feishu.cn)
+- A Lark account with access to the developer console ([open.larksuite.com](https://open.larksuite.com))
+- Zylos installed and running (`zylos status` shows the core services online)
 
-![Lark Developer open platform](/docs/images/lark-open-platform.png)
+## Step 1: Create an app
 
-2. Click **Create Enterprise Self-Built Application**
+1. Open the [Lark developer console](https://open.larksuite.com/app).
 
-![Click create enterprise app](/docs/images/lark-create-app.png)
+![Lark developer console](/docs/images/lark-open-platform.png)
 
-3. Fill in the app name (e.g., "Zylos") and description
+2. Click **Create Custom App** (enterprise self-built app).
+
+![Create an app](/docs/images/lark-create-app.png)
+
+3. Enter a name (for example "Zylos") and a description, then click **Create**.
 
 ![App creation form](/docs/images/lark-create-app-form.png)
 
-4. Click **Create**
+## Step 2: Add the bot capability and copy the credentials
 
-## Step 2: Add Bot Capability
+1. In the app, open **Add features** and add **Bot**.
 
-1. In your new application, find **Add Application Capability**
-2. Click the **Robot** card to add bot functionality
+![Add the bot capability](/docs/images/lark-add-bot-capability.png)
 
-![Add bot capability to your application](/docs/images/lark-add-bot-capability.png)
+2. Open **Credentials & Basic Info** and copy the **App ID** and **App Secret**.
 
-3. Go to **Credentials and Basic Information**
-4. Copy your **App ID** and **App Secret**
+![App ID and App Secret](/docs/images/lark-credentials.png)
 
-![App ID and App Secret on the credentials page](/docs/images/lark-credentials.png)
+## Step 3: Grant permissions
 
-## Step 3: Configure Permissions
+In **Permissions & Scopes**, add the messaging permissions the bot needs. These include:
 
-Go to **Permission Management** and add the following scopes. You can import them as JSON in the developer console:
+- `im:message`: send and receive messages
+- `im:message:send_as_bot`: send messages as the bot
+- `im:message.p2p_msg:readonly`: read private messages to the bot
+- `im:message.group_at_msg:readonly`: read group messages that @mention the bot
+- `im:chat.members:bot_access`: access chats the bot belongs to
+- `im:resource`: download and upload images and files
+- `contact:user.base:readonly`: read basic user information
 
-Essential permissions:
-- `im:message` -- Send messages
-- `im:message:send_as_bot` -- Send as bot
-- `im:message.p2p_msg:readonly` -- Read DMs
-- `im:message.group_at_msg:readonly` -- Read group @mentions
-- `im:chat.members:bot_access` -- Access chats the bot is in
-- `im:resource` -- Upload/download files and images
-- `contact:user.base:readonly` -- Read basic user info
+The console lets you import several scopes at once.
 
-See the [full permissions list](https://github.com/zylos-ai/zylos-lark) in the component repository for the complete JSON you can import.
+![Batch import of permissions](/docs/images/lark-batch-import-permissions.png)
 
-![Permission management with batch import](/docs/images/lark-batch-import-permissions.png)
-
-## Step 4: Get Verification Token
-
-1. Go to **Events and Callbacks**
-2. Click the **Encryption Strategy** tab
-3. Copy the **Verification Token** (required)
-4. Optionally copy the **Encrypt Key** (recommended for security)
-
-![Verification Token and Encrypt Key](/docs/images/lark-verification-token.png)
-
-## Step 5: Install the Lark Component
-
-In `zylos shell` or any connected channel, tell Zylos:
-
-```
-Add the Lark component
-```
-
-Or install manually:
+## Step 4: Install the component
 
 ```bash
 zylos add lark
 ```
 
-When prompted, provide:
-- **App ID**
-- **App Secret**
-- **Verification Token**
-- **Encrypt Key** (optional)
+The installer asks for:
 
-## Step 6: Configure Webhook URL
+- `LARK_APP_ID`: the App ID
+- `LARK_APP_SECRET`: the App Secret
 
-After installation, Zylos will tell you the webhook URL. It follows this format:
+Both are saved to `~/zylos/.env`. The installer also installs `lark-cli`, which the agent uses for Lark documents, sheets, calendar and other tools, and passes the app credentials to it.
 
+The installer then asks for a **Verification Token** and an **Encrypt Key**. In the default persistent-connection mode neither is needed: press Enter to skip both. The warning that the token is required applies only to webhook mode.
+
+The service starts as PM2 `zylos-lark`. Check it:
+
+```bash
+pm2 status zylos-lark
 ```
-https://your-domain.com/lark/webhook
-```
 
-Go back to the Lark developer console:
-1. Navigate to **Events and Callbacks**
-2. Select **Send events to developer server**
-3. Paste the webhook URL
-4. Subscribe to these events:
-   - `im.message.receive_v1` -- Receive messages
-   - `im.chat.member.bot.added_v1` -- Bot added to group
-5. Click **Save**
+You can also ask the agent in Dashboard's Origin conversation: "Add the Lark component". It shows what it will install, waits for your confirmation, and then asks for the credentials.
 
-![Event subscription configuration](/docs/images/lark-events.png)
+## Step 5: Subscribe to message events
 
-## Step 7: Publish the Application
+With the `zylos-lark` service running:
 
-1. Go to **Version Management and Release**
-2. Click **Create Version**
-3. Fill in a version number and notes
-4. Click **Save**, then **Release**
-5. Wait for admin approval (if required by your organization)
+1. In the developer console, open **Events & Callbacks**.
+2. Set the subscription mode to **receive events through a persistent connection** and save.
+3. Add the event `im.message.receive_v1` (receive messages).
+
+## Step 6: Publish the app
+
+1. Open **Version Management & Release**.
+2. Click **Create Version**, enter a version number and release notes, and save.
+3. Submit the version for release. If your organization requires it, wait for an admin to approve it.
 
 ![Create and publish a version](/docs/images/lark-publish-version.png)
 
-## Step 8: Start Chatting
+## Step 7: Claim the bot
 
-1. Open your Lark/Feishu client
-2. Search for your bot by name
-3. Send a direct message -- Zylos will respond
+1. In the Lark app, search for your bot by name.
+2. Send it a private message.
 
-### Adding to Groups
+**The first person to send the bot a private message becomes its owner.** Do this yourself right after publishing. When Zylos replies, the channel is working.
 
-1. Open a group chat
-2. Go to **Group Settings** > **Bots** > **Add Bot**
-3. Search for your application name and add it
-4. @mention the bot to interact with it in the group
+## Groups
 
-## Access Control
+To use the bot in a group:
 
-Similar to Telegram, you can configure who can interact with the bot through Zylos or the admin CLI.
+1. Open the group's **Settings**, then **Bots**, then **Add Bot**.
+2. Search for your app and add it.
+3. @mention the bot to talk to it.
 
-**Through Zylos:**
+Each group, and each topic in a group, gets its own session. See [Sessions](/docs/architecture/sessions).
 
-```
-Set the Lark DM policy to allowlist
-Add <lark_user_id> to the Lark allowlist
-```
+Group modes:
 
-**Through the admin CLI:**
+- `mention`: the bot answers only when @mentioned
+- `smart`: the bot receives every message in the group, without an @mention
+
+## Who can talk to the bot
+
+Private chats and groups have separate policies:
+
+| Setting | Values | Default |
+|---------|--------|---------|
+| `dmPolicy` | `owner` (only the owner), `allowlist` (owner and users in `dmAllowFrom`), `open` (anyone) | `owner` |
+| `groupPolicy` | `allowlist` (configured groups only), `open` (any group), `disabled` (no groups) | `allowlist` |
+
+The owner passes allowlist checks everywhere, but `groupPolicy: disabled` blocks the owner as well. Under the default `allowlist` policy, in a group that is not configured the bot replies only when the owner @mentions it.
+
+The easiest way to change access is to ask the agent, for example "Allow this group to use the bot" or "Make this group a smart group". The agent uses the component's admin CLI, which you can also run yourself:
 
 ```bash
-# Set DM policy
-zylos-lark set-dm-policy allowlist
+ADM="node ~/zylos/.claude/skills/lark/src/admin.js"
 
-# Allow a specific user
-zylos-lark add-dm-allow <lark_user_id>
-
-# Group policy
-zylos-lark set-group-policy allowlist
+$ADM show                                      # Full configuration
+$ADM show-owner                                # Current owner
+$ADM set-dm-policy <open|allowlist|owner>
+$ADM add-dm-allow <user_id_or_open_id>
+$ADM remove-dm-allow <user_id_or_open_id>
+$ADM list-groups
+$ADM add-group <chat_id> <name> [mention|smart]
+$ADM remove-group <chat_id>
+$ADM set-group-policy <disabled|allowlist|open>
+$ADM set-group-allowfrom <chat_id> <id1,id2>   # Allowed senders in one group
+$ADM help                                      # All commands
 ```
 
-> See [Extending Zylos](/docs/extending) for how to locate and run component admin CLIs.
+Restart the service after changes: `pm2 restart zylos-lark`.
 
-## Lark vs Feishu
+## Lark documents and other tools
 
-The component works with both platforms. The only differences are:
-- **Developer console URL** -- `open.larksuite.com` vs `open.feishu.cn`
-- **API endpoints** -- Handled automatically by the component
-- **Permission names** -- Identical between platforms
+The component bundles `lark-cli`, so the agent can work with Lark docs, sheets, Base, calendar, tasks, mail, wiki and more. Messaging works with the bot's own identity. Documents, calendars and other personal data need a user login: the agent tells you when it needs one and gives you the `lark-cli auth login` command to run.
+
+## Webhook mode (optional)
+
+In webhook mode Lark sends events to your server over HTTPS instead of the persistent connection. Use it only if you need it.
+
+Requirements:
+
+- A domain pointing at the server, with HTTPS, configured during `zylos init`. See [HTTP Service](/docs/operations/http-service).
+
+Steps:
+
+1. In the developer console, under **Events & Callbacks**, copy the **Verification Token**, and the **Encrypt Key** if you use one.
+
+![Verification Token and Encrypt Key](/docs/images/lark-verification-token.png)
+
+2. Edit `~/zylos/components/lark/config.json`:
+
+   ```json
+   {
+     "transport": "webhook",
+     "bot": {
+       "verification_token": "your_verification_token",
+       "encrypt_key": "your_encrypt_key"
+     }
+   }
+   ```
+
+   Keep the other settings in the file. `encrypt_key` is optional. In webhook mode the service refuses to start without `verification_token`.
+
+3. Restart: `pm2 restart zylos-lark`.
+4. In **Events & Callbacks**, choose to send events to a developer server and set the request URL:
+
+   ```
+   https://<your-domain>/lark/webhook
+   ```
+
+5. Make sure `im.message.receive_v1` is subscribed, then save.
+
+![Event subscription](/docs/images/lark-events.png)
+
+Caddy forwards `/lark/webhook` to the component's local listener on port `3457`. `zylos add lark` adds this route automatically, so you never expose port 3457.
+
+**Behind Cloudflare with Flexible SSL**, Caddy's automatic HTTPS causes a redirect loop. Either set Cloudflare's SSL mode to **Full** (recommended), or run `zylos config set protocol http`.
 
 ## Troubleshooting
 
-### Webhook verification fails
-- Ensure your domain has valid HTTPS (Lark requires it)
-- Check that the webhook URL is reachable from the internet
-- Verify the Verification Token matches between Lark console and your config
+**No replies at all**
 
-### Bot doesn't respond in groups
-- Make sure the bot is added to the group
-- Check that you're @mentioning the bot
-- Verify `im.message.receive_v1` is subscribed in Events and Callbacks
-
-### Messages not arriving
 - Check the service: `pm2 status zylos-lark`
-- Check logs: `pm2 logs zylos-lark --lines 50`
-- Verify the application is published and approved
+- Read the log: `pm2 logs zylos-lark --lines 50`
+- Check the connection: `curl -s localhost:3457/health` shows the transport and its connection state.
+- Check that the app version is published and approved.
+- Check that `im.message.receive_v1` is subscribed.
 
-## Configuration Reference
+**The bot ignores @mentions in a group**
 
-| Setting | Location | Description |
-|---------|----------|-------------|
-| `LARK_APP_ID` | `~/zylos/.env` | App ID from developer console |
-| `LARK_APP_SECRET` | `~/zylos/.env` | App Secret from developer console |
-| `verification_token` | `config.json` | Webhook verification token |
-| `encrypt_key` | `config.json` | Optional encryption key |
-| `webhook_port` | `config.json` | Internal webhook listener port (default: `3457`) |
-| Config file | `~/zylos/components/lark/config.json` | Full runtime configuration |
-| PM2 service | `zylos-lark` | Service name for pm2 commands |
+- Check that the bot was added to the group and that the group is allowed (`$ADM list-groups`).
+- The component needs the bot's own identity to recognize @mentions, and fetches it from Lark at startup. If the fetch failed, the log shows `bot identity unknown`. Fix the network or credentials, then run `pm2 restart zylos-lark`.
 
-The Lark component runs a local webhook listener on port `3457`. Caddy reverse-proxies the `/lark/webhook` path to this internal port, so you don't need to expose it directly.
+**Wrong App ID or Secret**
+
+Correct `LARK_APP_ID` and `LARK_APP_SECRET` in `~/zylos/.env`, then run `pm2 restart zylos-lark`.
+
+**Webhook verification fails** (webhook mode only)
+
+- The domain must have valid HTTPS and be reachable from the internet.
+- The Verification Token in `config.json` must match the developer console.
+
+## Reference
+
+| Item | Location |
+|------|----------|
+| `LARK_APP_ID`, `LARK_APP_SECRET` | `~/zylos/.env` |
+| Configuration | `~/zylos/components/lark/config.json` |
+| `transport` | `websocket` (persistent connection, default) or `webhook` |
+| `bot.verification_token`, `bot.encrypt_key` | `config.json`. Webhook mode only |
+| `webhook_port` | `config.json`. Local listener port, default `3457` |
+| Access control | `dmPolicy`, `dmAllowFrom`, `groupPolicy`, `groups` in `config.json` |
+| Message logs | `~/zylos/components/lark/logs/` |
+| Service | PM2 `zylos-lark` |
+| Source | [zylos-ai/zylos-lark](https://github.com/zylos-ai/zylos-lark) |

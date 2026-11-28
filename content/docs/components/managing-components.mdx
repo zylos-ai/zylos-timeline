@@ -1,118 +1,165 @@
 ---
 title: Managing Components
-description: Install, upgrade, and remove Zylos components.
+description: Install, check, upgrade and remove components, and upgrade Zylos itself.
 ---
 
-The easiest way to manage components is to just tell Zylos what you want — through any connected channel (Telegram, Lark, web console, etc.) or the local shell.
+You can manage components in two ways:
 
-## Installing a Component
+- **Ask the agent** in any channel: "Add the Slack component", "Upgrade all components", "Remove the browser component". The agent shows what will change and waits for your confirmation before it acts.
+- **Use the `zylos` CLI** on the server. This page describes the CLI; the agent runs the same commands.
 
-Tell Zylos in conversation:
-
-```
-Add the Telegram component
-```
-
-Zylos will install the component, ask for any required credentials (e.g., Bot Token), configure the service, and start it.
-
-This works from any connected channel, or from the local shell (`zylos shell`).
-
-**CLI alternative:**
+## Find a component
 
 ```bash
-zylos add <component-name>
+zylos search            # All available components
+zylos search bot        # Filter by keyword
 ```
 
-## Upgrading a Component
-
-Tell Zylos:
-
-```
-Upgrade the Telegram component
-```
-
-Or upgrade everything at once:
-
-```
-Upgrade all components
-```
-
-Zylos will check for updates, back up the current version, download the new version, preserve your configuration, and restart the service.
-
-**CLI alternative:**
+To preview a component without installing it:
 
 ```bash
-# Check a specific component for updates
-zylos upgrade <component-name> --check
-
-# Upgrade a specific component
-zylos upgrade <component-name>
-
-# Upgrade all components at once
-zylos upgrade --all
+zylos add <name> --check
 ```
 
-### Upgrading Zylos Core
+## Install
 
 ```bash
-zylos upgrade --self
+zylos add <name>
 ```
 
-This upgrades the core framework itself (the `zylos` CLI and built-in components).
+The installer:
 
-## Uninstalling a Component
+1. Shows the component and asks you to confirm (`--yes` skips this)
+2. Downloads the latest release and installs its dependencies
+3. Asks for the settings the component requires, such as a bot token. Secret values are not echoed.
+4. Saves those settings, in `~/zylos/.env` or in the component's own `config.json`, depending on the component
+5. Runs the component's setup hook
+6. Starts its PM2 service, if it has one
 
-Tell Zylos:
+Some components need more steps on the external platform (creating an app, scanning a QR code and so on). The channel guides and each component's README describe them.
 
-```
-Remove the Telegram component
-```
-
-By default, data (config, logs) is kept. Ask Zylos to purge if you want a clean removal.
-
-**CLI alternative:**
+Other ways to choose what to install:
 
 ```bash
-# Remove the component (keeps data directory by default)
-zylos uninstall <component-name>
-
-# Remove the component and its data directory
-zylos uninstall <component-name> --purge
+zylos add telegram@0.2.0                    # A specific version
+zylos add lark --branch feature/new-thing   # A Git branch (for testing)
+zylos add user/my-component                 # A GitHub repository outside the registry
 ```
 
-## Viewing Component Info
+A component from outside the official registry is marked **third-party, not verified by the Zylos team**. Read its code before installing it; see [Security](/docs/operations/security).
 
-Ask Zylos:
+If the component is already installed, `zylos add` stops and suggests `zylos upgrade` instead.
 
-```
-What components are installed?
-What's the status of my services?
-```
-
-**CLI alternative:**
+## Check what is installed
 
 ```bash
-# List installed components with versions
-zylos list
-
-# Check service health
-zylos status
-
-# View PM2 service logs
-pm2 logs zylos-<component-name> --lines 50
+zylos list              # Installed components, versions and repositories
+zylos info <name>       # Details of one component, including its service
+zylos status            # Health of all services
+pm2 logs zylos-<name> --lines 50
 ```
 
-## Component Directory Structure
+## Upgrade a component
 
-Each component has two directories -- one for source code (managed by the CLI) and one for runtime data (your configuration and logs):
+Check first:
 
-```
-~/zylos/components/telegram/   # Runtime data
-  config.json                  # Runtime configuration
-  logs/                        # Component logs
-  media/                       # Downloaded media (if applicable)
+```bash
+zylos upgrade <name> --check
 ```
 
-Source code and service definitions live in the skill directory, managed automatically during install and upgrade. You generally don't need to interact with source files directly.
+This shows the installed and latest versions, the changelog, and any files you changed locally. Then upgrade:
 
-Secrets (API keys, tokens) are stored in a central environment file, not in component directories.
+```bash
+zylos upgrade <name>          # Asks for confirmation
+zylos upgrade <name> --yes    # No prompt
+```
+
+An upgrade:
+
+1. Stops the component's service
+2. Backs up the current version
+3. Merges the new version into the installed one, keeping your local changes where possible
+4. Installs dependencies
+5. Updates the component's web routes, if any
+6. Runs the component's post-upgrade hook
+7. Restarts the service, if it was running before
+
+If a step fails, the upgrade rolls back to the previous version automatically and reports what it undid.
+
+The data directory `~/zylos/components/<name>/` (configuration, logs, media) is separate from the code, so your settings carry over.
+
+### Local changes to a component
+
+If you edited a component's files, the upgrade does a three-way merge:
+
+- Files you did not change are replaced with the new version.
+- Files only you changed are kept.
+- Files both you and the new version changed are merged when the changes do not overlap.
+- On a conflict, the new version is installed and your copy is saved under `~/zylos/.claude/skills/<name>/.backup/<timestamp>/conflicts/`. The upgrade output lists each conflict. The agent can re-apply your change from the backup.
+
+To discard local changes and take the new version as is, use `zylos upgrade <name> --mode overwrite`.
+
+Web routes are regenerated from the new version. Only the port of an existing route is kept; manual edits inside a component's route block in the Caddyfile are overwritten.
+
+### Upgrade everything
+
+```bash
+zylos upgrade --all --check   # Which components have updates
+zylos upgrade --all           # Upgrade them, after one confirmation
+```
+
+## Upgrade Zylos itself
+
+Zylos core (the `zylos` CLI, the core services and Dashboard) is upgraded separately:
+
+```bash
+zylos --version                 # Installed version
+zylos upgrade --self --check    # Is a newer version available?
+zylos upgrade --self            # Upgrade
+```
+
+Stable releases are published on [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases). By default `zylos upgrade --self` stays within the installed major version. To move to a specific release, including a new major version, use `zylos upgrade --self --version <version>`, for example `--version 1.0.0`. Downgrades are refused.
+
+During the upgrade, Zylos stops its services, takes verified snapshots of its databases (communication history, scheduler and Dashboard), installs the new version, migrates the databases, merges its built-in skills and restarts. If installation fails, the previous version, code and databases are restored.
+
+**Always use `zylos upgrade --self`.** Do not upgrade an installed machine with `npm install -g`: that replaces the package but skips service, dependency and data setup. If you already did, run `zylos init` to finish the setup.
+
+After upgrading, run the [post-upgrade checks](/docs/operations/troubleshooting#after-upgrading-zylos).
+
+### Upgrading from 0.9.x to 1.0
+
+- Zylos 1.0 includes Dashboard. If the standalone `dashboard` component is installed, remove it first, keeping its data: `zylos uninstall dashboard --yes`. The upgrade stops with `DASHBOARD_STILL_INSTALLED` until you do.
+- Upgrades are supported from stable 0.9.3 and later. On an older version, first run `zylos upgrade --self --branch release/0.9.3`, check that `zylos --version` shows 0.9.3, and then run the upgrade again.
+
+### If a core upgrade is interrupted
+
+```bash
+zylos recovery status    # Read-only: is there an unfinished upgrade?
+zylos recovery resume    # Continue the recovery of an interrupted upgrade
+```
+
+If the output tells you to finish the upgrade instead, run `zylos upgrade --resume-finalize`. The [self-upgrade and recovery guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md) covers the edge cases.
+
+## Remove a component
+
+Preview what will be removed:
+
+```bash
+zylos uninstall <name> --check
+```
+
+Then remove it:
+
+```bash
+zylos uninstall <name>            # Asks whether to keep the data
+zylos uninstall <name> --yes      # No prompt, keeps the data
+zylos uninstall <name> --purge    # Also deletes the data directory
+```
+
+`zylos remove` is an alias of `zylos uninstall`.
+
+Removal runs the component's pre-uninstall hook, then removes its PM2 service, command links, web routes and code directory, and its entry in the installation record. The data directory `~/zylos/components/<name>/` is kept unless you pass `--purge`.
+
+If another component depends on it, removal stops and names the dependents. `--force` removes it anyway.
+
+The CLI does not delete the component's credentials from `~/zylos/.env`. Remove those lines yourself; the agent does this when it handles the removal for you.

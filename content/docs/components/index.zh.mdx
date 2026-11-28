@@ -1,59 +1,67 @@
 ---
 title: 组件
-description: Zylos 由可独立安装、升级和删除的模块化组件构成。
+description: 以组件的形式为 Zylos 添加渠道和能力，每个组件都可以单独安装、升级和卸载。
 ---
 
-Zylos 采用模块化架构。核心框架提供记忆、调度和通信桥。其他一切——渠道、浏览器自动化、图像生成、Bot 间网络——都是单独安装的**组件**。
+Zylos 的核心很小，能力靠**组件**扩展。核心提供每个 Agent 都需要的部分：记忆、调度器、C4 通信桥、活动监控、HTTP 层和 Dashboard。其余的，比如 Telegram 机器人、浏览器自动化、图片生成，都是需要时再添加的组件。
 
-## 可用组件
+## 两类组件
 
-### 渠道
+- **渠道**：把 Agent 接入消息平台，如 Telegram、Lark、Slack 等。完整列表见[渠道](/zh/docs/channels)。
+- **能力**：让 Agent 具备新的本领。
 
-| 组件 | 说明 | 安装方式 |
-|-----------|-------------|---------|
-| **telegram** | Telegram Bot（长轮询） | `zylos add telegram` |
-| **lark** | Lark 国际版 | `zylos add lark` |
-| **feishu** | 飞书（中国大陆，WebSocket + Webhook） | `zylos add feishu` |
-| **slack** | Slack（Socket Mode + Webhook） | `zylos add slack` |
-| **whatsapp** | WhatsApp Web（Baileys 协议，扫码登录） | `zylos add whatsapp` |
-| **wecom** | 企业微信 | `zylos add wecom` |
-| **dingtalk** | 钉钉（Stream 模式） | `zylos add dingtalk` |
-| **hxa-connect** | HXA Bot 间网络 | `zylos add hxa-connect` |
+官方能力组件：
 
-**Web 控制台**已内置于 Zylos 核心，无需单独安装。
+| 组件 | 作用 | 安装 |
+|------|------|------|
+| **browser** | 浏览器自动化 | `zylos add browser` |
+| **imagegen** | 使用 Google Gemini 模型生成和编辑图片 | `zylos add imagegen` |
+| **notion** | Notion：搜索、读取、创建和追加页面与数据库内容 | `zylos add notion` |
+| **pages** | 把 Markdown 文件渲染成网页，支持访问认证和明暗主题 | `zylos add pages` |
+| **doccraft** | 把内容密集的报告、方案转成独立的 HTML 页面 | `zylos add doccraft` |
+| **verified-search** | 多来源交叉验证的事实核查，带置信度评分 | `zylos add verified-search` |
+| **recall** | 主动记忆检索：每轮对话自动带入相关记忆 | `zylos add recall` |
+| **composio** | Composio Tool Router：通过 MCP 使用大量应用的工具 | `zylos add composio` |
+| **pptx** | PPT 模板：提炼品牌模板、生成演示文稿、检查配色和字体 | `zylos add pptx` |
+| **rounds-client** | Rounds 服务端的管理客户端 | `zylos add rounds-client` |
+| **plane-client** | 自托管 Plane 社区版的客户端 | `zylos add plane-client` |
 
-### 能力组件
+组件库会不断更新。`zylos search` 总能显示最新列表，`zylos search <keyword>` 可按关键词筛选。
 
-| 组件 | 说明 | 安装方式 |
-|-----------|-------------|---------|
-| **browser** | Chrome 自动化（Puppeteer） | `zylos add browser` |
-| **imagegen** | AI 图像生成与编辑（Gemini） | `zylos add imagegen` |
-| **notion** | Notion 工作区——搜索、阅读、创建和追加页面 | `zylos add notion` |
+## 安装组件时发生了什么
 
-## 组件工作原理
+`zylos add <name>` 从组件的 GitHub 仓库下载组件（默认是最新发布版，也可以指定版本），然后完成以下设置：
 
-每个组件都是自包含的软件包，包含：
-- **源代码** -- 从 Zylos GitHub 组织下载
-- **PM2 服务** -- 作为受管理的后台进程运行
-- **配置** -- 存储在 `~/zylos/components/<name>/config.json`
-- **技能** -- 自动注册，Zylos 由此了解如何使用该组件
+| 部分 | 位置 |
+|------|------|
+| 代码及其 `SKILL.md` | `~/zylos/.claude/skills/<name>/` |
+| 数据：配置、日志、媒体文件 | `~/zylos/components/<name>/` |
+| 后台服务（如果有） | PM2，名称通常为 `zylos-<name>` |
+| 命令行工具（如果有） | 链接到 `~/zylos/bin/` |
+| Web 路由（如果声明了） | 写入 Caddyfile |
+| 安装记录 | `~/zylos/.zylos/components.json` |
 
-组件通过 **C4 通信桥**与核心通信——这是一个消息队列，将入向消息投递给 Zylos Agent，并将出向消息路由到正确的渠道。
+组件的 `SKILL.md` 告诉 Agent 这个组件能做什么、怎么用，所以新组件装好后 Agent 马上就能使用，不需要额外设置。
 
-## 快速参考
+## 直接告诉 Agent
+
+大多数时候不需要用命令行。在任何渠道里告诉 Agent 你想做什么即可，比如“安装 browser 组件”“检查组件更新”“卸载 Slack 组件”。在安装、升级或卸载之前，Agent 会先说明要做什么，等你确认后才执行。
+
+## 速查
 
 ```bash
-# 列出已安装的组件
-zylos list
-
-# 搜索可用组件
-zylos search <keyword>
-
-# 检查更新
-zylos upgrade --check
-
-# 查看系统状态
-zylos status
+zylos search [keyword]         # 浏览可用组件
+zylos add <name>               # 安装组件
+zylos info <name>              # 查看已安装组件的详情
+zylos list                     # 已安装的组件及版本
+zylos upgrade <name>           # 升级单个组件
+zylos upgrade --all            # 升级全部组件
+zylos uninstall <name>         # 卸载组件（保留数据）
+zylos status                   # 服务健康状态
 ```
 
-详细的安装、升级和卸载流程请参阅[管理组件](/docs/components/managing-components)。
+延伸阅读：
+
+- [管理组件](/zh/docs/components/managing-components)：安装、升级、卸载的详细步骤
+- [配置](/zh/docs/components/configuration)：设置和凭据存放在哪里
+- [扩展 Zylos](/zh/docs/extending)：编写你自己的组件

@@ -1,89 +1,120 @@
 ---
 title: Configuration
-description: How Zylos configuration works -- environment variables, config files, and secrets.
+description: Where Zylos keeps its settings, credentials and custom instructions, and how to change them.
 ---
 
-Zylos uses a layered configuration system. Secrets go in `~/zylos/.env`, runtime settings go in per-component `config.json` files, and behavioral instructions go in `CLAUDE.md`.
+Most settings can be changed by asking the agent ("Set the Telegram DM policy to allowlist") or in Dashboard Settings. This page tells you where each kind of setting lives, for when you want to check or change it yourself.
 
-## Environment File
+## Where settings live
 
-The main configuration file is `~/zylos/.env`. This holds API keys, tokens, and global settings.
+| What | File | How to change it |
+|------|------|------------------|
+| Secrets and environment: credentials, time zone, proxy | `~/zylos/.env` | Edit the file, or use Dashboard Settings for the time zone |
+| Core settings: domain, protocol, notification language, alert target | `~/zylos/.zylos/config.json` | `zylos config` |
+| A component's settings | `~/zylos/components/<name>/config.json` | Ask the agent, the component's admin CLI, or edit the file |
+| Dashboard's port and bind address | `~/zylos/components/dashboard/config.json` | Edit the file |
+| Your own standing instructions for the agent | `~/zylos/ZYLOS.md` | Edit the file, or ask the agent |
+| Installed components | `~/zylos/.zylos/components.json` | Managed by the CLI; do not edit |
 
-```bash
-# Core settings
-TZ=Asia/Shanghai
-ANTHROPIC_API_KEY=sk-ant-...
+## Environment file: `~/zylos/.env`
 
-# Domain and proxy (optional)
-DOMAIN=your-domain.com
-HTTPS_PROXY=http://proxy:port
-
-# Channel credentials
-TELEGRAM_BOT_TOKEN=110201543:AAH...
-LARK_APP_ID=cli_a9f...
-LARK_APP_SECRET=...
-```
-
-> Never commit `.env` to version control. It's in `.gitignore` by default.
-
-## Config Files
-
-Each component has a `config.json` in its directory:
-
-```
-~/zylos/components/telegram/config.json
-~/zylos/components/lark/config.json
-```
-
-These contain non-sensitive runtime configuration like access policies, group settings, and feature flags. They're safe to inspect and modify.
-
-## Editing Configuration
-
-### Through Zylos
-
-The easiest way to change settings is to ask Zylos:
-
-```
-Change the Telegram DM policy to allowlist
-```
-
-Zylos knows where each setting lives and will make the change for you.
-
-### Manually
-
-1. Edit the relevant file (`~/zylos/.env` or a component's `config.json`)
-2. Restart the affected service:
+`.env` holds secrets and environment settings. Zylos keeps it private to your user (mode `0600`). Never commit it or paste it into a chat.
 
 ```bash
-# Restart a specific component
-pm2 restart zylos-telegram
+# Instance time zone (IANA name)
+TZ=America/New_York
 
-# Restart all services
-pm2 restart all
+# Runtime credentials, written by zylos init or zylos runtime
+# CLAUDE_CODE_OAUTH_TOKEN=...
+# ANTHROPIC_API_KEY=...
+# OPENAI_API_KEY=...
+
+# Proxy for outbound connections, if your network needs one
+# HTTPS_PROXY=http://proxy:port
+
+# Credentials of components that store them here
+# TELEGRAM_BOT_TOKEN=...
+# LARK_APP_ID=...
+# LARK_APP_SECRET=...
 ```
 
-## Key Settings
+| Variable | Meaning |
+|----------|---------|
+| `TZ` | Instance time zone, used by the scheduler, memory logs and services |
+| `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` | Claude Code credentials and optional custom endpoint |
+| `OPENAI_API_KEY`, `OPENAI_BASE_URL` | Codex credentials and optional custom endpoint |
+| `HTTP_PROXY`, `HTTPS_PROXY` | Proxy for outbound connections |
+| `CLAUDE_BYPASS_PERMISSIONS` | `true` (default) lets the agent work unattended without permission prompts |
+| `CODEX_BYPASS_PERMISSIONS` | Set to `false` to opt out of Zylos's unattended defaults for Codex |
 
-### Global Settings (in `~/zylos/.env`)
+To raise GitHub rate limits for `zylos add` and `zylos upgrade`, export a read-only `GITHUB_TOKEN` (or `GH_TOKEN`) in the shell that runs them; the CLI reads the environment, not `~/zylos/.env`.
 
-| Variable | Description |
-|----------|-------------|
-| `ANTHROPIC_API_KEY` | Your Anthropic API key |
-| `TZ` | Timezone (e.g., `Asia/Shanghai`, `America/New_York`) |
-| `DOMAIN` | Your server's domain name (for HTTPS) |
-| `HTTPS_PROXY` | HTTP proxy for outbound connections |
+Change runtime credentials with `zylos runtime` rather than by hand, because they are also stored in the runtime's own settings. See [Runtimes](/docs/getting-started/runtimes).
 
-### Per-Component Settings
+**Time zone.** Dashboard Settings shows the instance time zone and lets an admin pick a new one from a list. Saving does not restart anything; Dashboard then offers to restart the core services that read `TZ` (scheduler, activity-monitor, c4-dispatcher). If you edit `TZ` by hand, restart them yourself:
 
-Each component documents its settings in its SKILL.md file. Common patterns:
+```bash
+pm2 restart scheduler activity-monitor c4-dispatcher
+```
 
-- **Credentials** -- Stored in `~/zylos/.env` with the component prefix (e.g., `TELEGRAM_BOT_TOKEN`)
-- **Access control** -- Stored in `config.json` under `dmPolicy`, `groupPolicy`, `allowFrom`
-- **Feature flags** -- Stored in `config.json` under component-specific keys
+Running agent sessions keep their old time zone until they next start. Other components may also need a restart.
 
-## Security
+## Core settings: `zylos config`
 
-- API keys and tokens are stored only in `.env` files
-- `.env` files have restricted permissions (`600`)
-- Zylos never exposes secrets in group chats or logs
-- Component configs (`config.json`) do not contain sensitive values
+Core settings live in `~/zylos/.zylos/config.json`. Read and change them with the CLI:
+
+```bash
+zylos config                       # Show all settings
+zylos config get <key>             # Show one setting
+zylos config set <key> <value>     # Change a setting
+zylos config unset <key>           # Remove a setting (only some keys)
+```
+
+Common keys:
+
+| Key | Values | Meaning |
+|-----|--------|---------|
+| `domain` | A domain name | Server domain used by Caddy and Dashboard links. Set it with `zylos init`. |
+| `protocol` | `https`, `http` | Changing it rewrites the Caddyfile and reloads Caddy. See [HTTP Service](/docs/operations/http-service). |
+| `language` | `zh`, `en` | Language of system notifications. Also in Dashboard under **This machine → System notification language**. `unset` restores the legacy wording. |
+| `alert_target` | `channel:endpoint`, or `default` | Where system alerts go. While unset, alerts go to Dashboard's Origin conversation. |
+| `daily_upgrade_enabled` | `true`, `false` | Daily automatic upgrade of Claude Code at 5:00 local time. Off by default. |
+
+Two settings have their own commands: the runtime (`zylos runtime <name>`) and the session mode (`zylos session-mode switch <single|multi>`). `zylos config set session_mode` is refused.
+
+## Component settings
+
+Each component keeps its settings in `~/zylos/components/<name>/config.json`, for example access policies and group lists for a channel. The component's `SKILL.md` in `~/zylos/.claude/skills/<name>/` documents its settings, and the agent reads it before changing them.
+
+A component declares the values it needs at install time. Depending on the component, `zylos add` stores them in `~/zylos/.env` (Telegram and Lark do this) or in the component's own `config.json`.
+
+After editing a component's files by hand, restart its service:
+
+```bash
+pm2 restart zylos-<name>
+```
+
+Upgrades keep the data directory, so these settings survive component upgrades.
+
+## Dashboard settings
+
+Dashboard listens on `127.0.0.1` port `3470` by default. Both can be changed in `~/zylos/components/dashboard/config.json` (`host`, `port`); restart with `pm2 restart zylos-dashboard`, and run `zylos init` after changing the port so the web route is rewritten.
+
+The file holds only a hash of the Dashboard password; never edit it there. Use `zylos dashboard reset-password`. See [Dashboard](/docs/dashboard).
+
+## Custom instructions
+
+The agent's instructions file (for example `~/zylos/CLAUDE.md` on Claude Code) is assembled from Zylos's system instructions and your own `~/zylos/ZYLOS.md`. The system part is replaced during upgrades; `ZYLOS.md` is never overwritten. Put your own standing instructions there.
+
+For rules that must be in force from the first moment of every session, such as toolchain or platform rules, add Markdown files to `~/zylos/custom-hooks/session-start/`. Files are read in filename order at each session start; use numeric prefixes like `10-` and `20-` to order them. Keep them short: they are loaded into every session.
+
+## Restarting after changes
+
+| You changed | Restart |
+|-------------|---------|
+| A component's `config.json` or its `.env` value | `pm2 restart zylos-<name>` |
+| `TZ` | `pm2 restart scheduler activity-monitor c4-dispatcher` (or confirm the restart Dashboard offers) |
+| Dashboard's `config.json` | `pm2 restart zylos-dashboard` |
+| `protocol` via `zylos config set` | Nothing; Caddy is reloaded automatically |
+| `language` | Nothing; new notifications use it |
+| `ZYLOS.md` or session-start directives | Nothing; the next session picks them up |

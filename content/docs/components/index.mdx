@@ -1,59 +1,67 @@
 ---
 title: Components
-description: Zylos is built from modular components you can install, upgrade, and remove independently.
+description: Add channels and capabilities to Zylos as components you install, upgrade and remove independently.
 ---
 
-Zylos follows a modular architecture. The core framework provides memory, scheduling, and the communication bridge. Everything else -- channels, browser automation, image generation, bot-to-bot networking -- is a **component** you install separately.
+Zylos has a small core and grows through **components**. The core provides what every agent needs: memory, the scheduler, the C4 communication bridge, the activity monitor, the HTTP layer and Dashboard. Everything else, such as a Telegram bot, browser automation or image generation, is a component you add when you need it.
 
-## Available Components
+## Two kinds of component
 
-### Channels
+- **Channels** connect the agent to a messaging platform: Telegram, Lark, Slack and others. See [Channels](/docs/channels) for the full list.
+- **Capabilities** give the agent new abilities.
 
-| Component | Description | Install |
-|-----------|-------------|---------|
-| **telegram** | Telegram bot (long polling) | `zylos add telegram` |
-| **lark** | Lark international | `zylos add lark` |
-| **feishu** | Feishu 飞书 (mainland China, WebSocket + Webhook) | `zylos add feishu` |
-| **slack** | Slack (Socket Mode + Webhook) | `zylos add slack` |
-| **whatsapp** | WhatsApp Web (Baileys protocol, QR login) | `zylos add whatsapp` |
-| **wecom** | WeCom 企业微信 | `zylos add wecom` |
-| **dingtalk** | DingTalk 钉钉 (Stream mode) | `zylos add dingtalk` |
-| **hxa-connect** | HXA bot-to-bot networking | `zylos add hxa-connect` |
+Official capability components:
 
-The **Web Console** is built into Zylos core and does not require installation.
+| Component | What it does | Install |
+|-----------|--------------|---------|
+| **browser** | Browser automation | `zylos add browser` |
+| **imagegen** | Image generation and editing with Google Gemini models | `zylos add imagegen` |
+| **notion** | Notion: search, read, create and append to pages and databases | `zylos add notion` |
+| **pages** | Turns Markdown files into web pages, with authentication and light/dark themes | `zylos add pages` |
+| **doccraft** | Turns dense reports and proposals into self-contained HTML pages | `zylos add doccraft` |
+| **verified-search** | Multi-source fact checking with confidence scoring | `zylos add verified-search` |
+| **recall** | Proactive memory retrieval: brings relevant memory into each turn | `zylos add recall` |
+| **composio** | Composio Tool Router: tools for many apps over MCP | `zylos add composio` |
+| **pptx** | PowerPoint templates: extract brand templates, generate decks, check colors and fonts | `zylos add pptx` |
+| **rounds-client** | Management client for a Rounds server | `zylos add rounds-client` |
+| **plane-client** | Client for self-hosted Plane Community Edition | `zylos add plane-client` |
 
-### Capabilities
+The registry changes over time. `zylos search` always shows the current list, and `zylos search <keyword>` filters it.
 
-| Component | Description | Install |
-|-----------|-------------|---------|
-| **browser** | Chrome automation (Puppeteer) | `zylos add browser` |
-| **imagegen** | AI image generation and editing (Gemini) | `zylos add imagegen` |
-| **notion** | Notion workspace — search, read, create, and append pages | `zylos add notion` |
+## What installing a component does
 
-## How Components Work
+`zylos add <name>` downloads the component from its GitHub repository (the latest release unless you choose a version) and sets it up:
 
-Each component is a self-contained package with:
-- **Source code** -- Downloaded from the Zylos GitHub organization
-- **PM2 service** -- Runs as a managed background process
-- **Configuration** -- Stored in `~/zylos/components/<name>/config.json`
-- **Skills** -- Auto-registered so Zylos knows how to use them
+| Part | Where it goes |
+|------|---------------|
+| Code and its `SKILL.md` | `~/zylos/.claude/skills/<name>/` |
+| Data: configuration, logs, media | `~/zylos/components/<name>/` |
+| Background service, if it has one | PM2, usually named `zylos-<name>` |
+| Command-line tools, if it has any | Linked into `~/zylos/bin/` |
+| Web routes, if it declares any | Added to the Caddyfile |
+| Installation record | `~/zylos/.zylos/components.json` |
 
-Components communicate with the core through the **C4 Communication Bridge** -- a message queue that delivers inbound messages to the Zylos agent and routes outbound messages to the right channel.
+The component's `SKILL.md` tells the agent what the component does and how to use it, so the agent can use a new component right after installation without further setup.
 
-## Quick Reference
+## Asking the agent
+
+You rarely need the command line. In any channel, tell the agent what you want: "Add the browser component", "Check for component updates", "Remove the Slack component". The agent shows what it is about to do and waits for your confirmation before it installs, upgrades or removes anything.
+
+## Quick reference
 
 ```bash
-# List installed components
-zylos list
-
-# Search available components
-zylos search <keyword>
-
-# Check for updates
-zylos upgrade --check
-
-# View system status
-zylos status
+zylos search [keyword]         # Browse available components
+zylos add <name>               # Install a component
+zylos info <name>              # Details of an installed component
+zylos list                     # Installed components and versions
+zylos upgrade <name>           # Upgrade one component
+zylos upgrade --all            # Upgrade all components
+zylos uninstall <name>         # Remove a component (keeps its data)
+zylos status                   # Service health
 ```
 
-See [Managing Components](/docs/components/managing-components) for detailed install/upgrade/uninstall workflows.
+Next:
+
+- [Managing Components](/docs/components/managing-components): install, upgrade and remove, step by step
+- [Configuration](/docs/components/configuration): where settings and credentials live
+- [Extending Zylos](/docs/extending): write your own component

@@ -1,0 +1,88 @@
+---
+title: Conversations
+description: Talk to your agent in Dashboard, in the fixed Origin conversation or in conversations of your own.
+---
+
+The **Conversations** area is where you talk to your agent in the browser. It has two lists:
+
+- **My conversations**: the Origin conversation and the conversations you start in Dashboard. You can write in these.
+- **External channels**: history from channels such as Telegram and Lark, read only. Reply to those chats in their own app.
+
+## The Origin conversation
+
+Origin is always the first row of My conversations, pinned, in both session modes and even before it has any message. It is a direct line to Origin, your agent's main session.
+
+- You can write to Origin in multi and single mode. In single mode it is the only conversation you can write in.
+- System alerts appear here when no other alert destination is set, or when that destination fails.
+- Origin also shows internal messages between Origin and other sessions, for example when another session asks Origin to pass something on to you.
+- The header shows what Origin is doing: working, **Running a scheduled task** when the latest message it received came from a scheduled task, or **Sleeping** in multi mode when Origin is not running. A message wakes it; the first reply then takes a little longer.
+- Origin cannot be renamed or deleted.
+
+Origin also handles system work such as scheduled tasks, so a reply can wait behind it. For longer work, start a separate conversation.
+
+## Start a new conversation
+
+In multi mode, **New conversation** creates a blank draft. The conversation is created, and the agent starts working, when you send the first message. Until then you can rename the draft or delete it.
+
+Each conversation is its own session. It runs in parallel with Origin and with your other conversations, keeps its own context, and shares the agent's identity, memory and skills. An idle conversation's session is reclaimed after the idle time (55 minutes by default) and starts again with your next message; its history and memory are kept.
+
+In single mode, conversations other than Origin are read only and **New conversation** is hidden. See [Session modes](/docs/dashboard#session-modes).
+
+### Names
+
+After the agent's first reply, an unnamed conversation is named automatically from its content, with a short name in the conversation's language. You can rename a conversation at any time (1 to 40 characters); an automatic name never replaces one you set.
+
+### Finding conversations
+
+- **Pin** conversations to keep them at the top, below Origin.
+- **Search** matches conversation names, not message content.
+- Conversations with new messages show an unread count.
+
+## Send messages
+
+Type in the message box and press Enter to send; Shift + Enter adds a new line. To answer a specific earlier message, use **Quote** on it.
+
+Every message is stored before it is delivered, and its status shows what actually happened, for example:
+
+| Status | Meaning |
+|---|---|
+| Stored · awaiting delivery | Saved; the session has not picked it up yet |
+| Stored · delivering | Being handed to the session |
+| Delivered to the running session | The session received it |
+| Stored · service limited / recovering | The runtime is rate-limited or recovering; delivery resumes on its own |
+| Status needs checking | The result is unknown; check before you retry |
+
+Dashboard never resends a message on its own. If a send result is unknown, your text stays in the box; check the conversation's history first and use **Retry sending** only if the message is missing.
+
+## Attachments
+
+Use **Attach files**, or paste or drag files into the message box. A message can carry up to 20 attachments. Each file may be up to 20 MB by default; the instance setting `DASHBOARD_MAX_UPLOAD_MB` in `~/zylos/.env` changes the limit.
+
+The agent can send images and files back. They appear in the conversation and can be downloaded.
+
+## Structured replies
+
+Besides plain text and Markdown, the agent can reply with:
+
+- **Charts**: time series, breakdowns and category charts
+- **Diagrams**: a short flow of steps
+- **Choice cards**: pick one or several options
+- **Confirmations**: confirm or cancel an action
+- **Forms**: fill in a few fields and submit
+
+Choice cards, confirmations and forms are questions. Each accepts one answer. Where the agent allows it, you can type your own answer instead of picking an option. The answer goes back to the session that asked, and the card shows the result.
+
+## AI engine and model
+
+In multi mode, each conversation can use its own AI engine and model, set in the conversation's AI engine and model settings. Conversations without their own setting use the instance default. If a change would interrupt a running session, Dashboard asks first. See [AI runtimes](/docs/getting-started/runtimes).
+
+## Delete a conversation
+
+Use **Delete** in a conversation's menu. Deletion cannot be undone:
+
+1. Dashboard shows a preview of how many completed messages and attachments will be removed.
+2. After you confirm, the session finishes its current work and stops, then the messages are deleted.
+
+Messages that are still waiting or in progress, the agent's main memory, backups, scheduled tasks and usage records are kept. Origin cannot be deleted. Deleting a conversation requires multi mode and an administrator sign-in. A draft that was never sent is simply removed.
+
+From the terminal, `zylos group delete <group>` deletes a session group in the same way.

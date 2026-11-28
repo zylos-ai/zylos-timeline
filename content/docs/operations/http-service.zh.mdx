@@ -1,31 +1,109 @@
 ---
 title: HTTP 服务
-description: 域名配置、HTTPS 和文件共享。
+description: Zylos 中的 Caddy：域名与 HTTPS、Dashboard 路由、组件路由和文件分享。
 ---
 
-Zylos 内置 Caddy Web 服务器，处理 HTTPS、渠道 Webhook 的反向代理以及文件共享。安装时自动配置。
+Zylos 使用 [Caddy](https://caddyserver.com) 作为 Web 服务器。配置域名后，Caddy 提供：
 
-## 提供的功能
+- **HTTPS**，自动申请 Let's Encrypt 证书
+- **Dashboard**，地址为 `https://<your-domain>/dashboard/`
+- **组件路由**，例如 Lark Webhook 模式使用的 `/lark/webhook`
+- **文件分享**，对外提供一个公共目录
 
-- **自动 HTTPS** -- 使用 Let's Encrypt 证书
-- **反向代理** -- 用于组件 Webhook（Lark、Web 控制台）
-- **文件共享** -- 通过公共目录对外提供文件
+Caddy 是可选的。不安装它，Dashboard 依然可以在服务器本机通过 `http://127.0.0.1:3470/` 访问。
 
-## 配置
+## 安装配置
 
-Caddy 在 `zylos init` 时配置。如果你提供了域名，HTTPS 将自动启用。
+`zylos init` 会完成 Caddy 的配置：
 
-如需稍后重新配置，再次运行 `zylos init`，或告诉 Zylos 为你设置域名。
+1. 把 Caddy 程序下载到 `~/zylos/bin/caddy`
+2. 询问你的域名，保存到 `~/zylos/.zylos/config.json`
+3. 生成 `~/zylos/http/Caddyfile`
+4. 授权 Caddy 绑定 80 和 443 端口（需要执行一次 `sudo setcap`）
+5. 以 PM2 服务 `caddy` 启动 Caddy
 
-## 文件共享
+无人值守安装时可以用参数指定：`--domain agent.example.com`、`--https` 或 `--no-https`、`--caddy` 或 `--no-caddy`。详见[安装](/zh/docs/getting-started/installation)。
 
-将文件放入公共目录，即可通过你的域名访问：
+**开始之前**，请先把域名的 DNS 记录指向服务器，并确保 80 和 443 端口可以从公网访问，Let's Encrypt 签发证书需要用到它们。
+
+`zylos init` 可以重复运行。之后需要添加域名或修复配置时，再运行一次即可。
+
+## Dashboard 路由
+
+配置了 Caddy 时，`zylos init` 会添加一条路由，把 `/dashboard/*` 转发到 `127.0.0.1:3470` 上的 Dashboard，并打印公网地址：
+
+```
+https://<your-domain>/dashboard/
+```
+
+Dashboard 始终需要密码登录。不使用 Caddy（`--no-caddy`）时没有公网路由，只能在服务器上通过本地端口访问 Dashboard。这种情况下要从自己的电脑打开，可以做端口转发，例如 `ssh -L 3470:127.0.0.1:3470 <user>@<server>`，然后访问 `http://127.0.0.1:3470/`。
+
+如果在 `~/zylos/components/dashboard/config.json` 中修改了 Dashboard 端口，请重新运行 `zylos init`，让路由跟着更新。旧版本的 Web 控制台路由已经移除，由 Dashboard 取代。
+
+## HTTP 还是 HTTPS
 
 ```bash
-cp report.pdf ~/zylos/http/public/
-# 访问地址：https://your-domain.com/report.pdf
+zylos config set protocol http     # 使用普通 HTTP
+zylos config set protocol https    # 恢复自动 HTTPS
 ```
+
+切换协议会重写 Caddyfile 并重新加载 Caddy。如果 TLS 在服务器前面就已终结（例如使用 Cloudflare 的 Flexible SSL，此时 Caddy 自己的 HTTPS 会造成重定向循环），请使用 `http`。（使用 Cloudflare 时，把 SSL 模式改为 Full 并保留 `https` 也可以。）
 
 ## 组件路由
 
-当你安装需要 HTTP 访问的组件（如 Lark Webhook）时，Zylos 会自动管理反向代理路由，无需手动配置。
+需要接收 Web 请求的组件会在 `SKILL.md` 中声明自己的路由。`zylos add` 把它们写入 Caddyfile，`zylos upgrade` 更新，`zylos uninstall` 删除。每个组件的路由位于一个带标记的块中：
+
+```
+# BEGIN zylos-component:<name>
+...
+# END zylos-component:<name>
+```
+
+不要修改这些块的内容：升级时会重新生成，现有路由只保留端口。
+
+如果没有可用的 Caddy，`zylos add` 会打印一段配置，供你加到自己 Web 服务器的站点配置块中。
+
+## 文件分享
+
+`~/zylos/http/public/` 中的文件从域名根路径对外提供：
+
+```bash
+cp report.pdf ~/zylos/http/public/
+# https://<your-domain>/report.pdf
+```
+
+- `.md` 文件以纯文本形式返回。
+- `.git`、`.env`、`*.db` 和 `*.json` 文件永远不会对外提供。
+- 响应带有 `X-Robots-Tag: noindex, nofollow`，要求搜索引擎不要收录。
+
+除此之外，目录里的任何内容，拿到链接的人都能访问。
+
+## 文件位置
+
+| 项目 | 路径 |
+|------|------|
+| Caddy 程序 | `~/zylos/bin/caddy` |
+| Caddyfile | `~/zylos/http/Caddyfile` |
+| 公共文件 | `~/zylos/http/public/` |
+| 访问日志 | `~/zylos/http/caddy-access.log`（每 10 MB 轮转，保留 3 个文件） |
+| 域名和协议 | `~/zylos/.zylos/config.json` |
+| 服务 | PM2 `caddy` |
+
+## 故障排查
+
+```bash
+pm2 logs caddy                     # Caddy 自身的日志
+zylos logs caddy                   # 实时查看访问日志
+~/zylos/bin/caddy validate --config ~/zylos/http/Caddyfile --adapter caddyfile
+pm2 reload caddy                   # 让手动修改的 Caddyfile 生效
+```
+
+**证书错误。** 检查域名的 DNS 记录是否指向本服务器，以及 80 端口是否可以访问；Let's Encrypt 通过它进行验证。
+
+**Caddy 无法绑定 80 或 443 端口。** 可能有其他 Web 服务器占用了端口，请先停掉它。在 Linux 上，Caddy 还需要绑定低端口的权限；如果程序文件被替换过，需要重新授权：
+
+```bash
+sudo setcap cap_net_bind_service=+ep ~/zylos/bin/caddy
+```
+
+**Cloudflare 后出现重定向循环。** 见 [HTTP 还是 HTTPS](#http-还是-https)。

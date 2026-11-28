@@ -1,135 +1,118 @@
 ---
 title: Architecture Overview
-description: How Zylos is structured -- numbered core systems, components, and the data flow between them.
+description: How the pieces of Zylos fit together, and how a message travels from a chat app to the agent and back.
 ---
 
-Zylos is built around a set of numbered **core systems** (C1–C6) that together create a persistent, autonomous AI companion. Each system handles a distinct responsibility, and they communicate through well-defined interfaces.
+Zylos runs an AI coding agent (Claude Code, Codex or Antigravity) on your machine and surrounds it with a small set of services. The agent does the thinking. The services give it what it lacks on its own: a way to receive and send messages, a schedule, persistent memory, supervision that restarts it when it fails, and a browser app for you to watch and control it.
 
-## The Core Systems
+This page explains the pieces and follows one message through the system. The other pages in this section go into each piece.
 
-```
-┌─────────────────────────────────────────────────────┐
-│                    Claude Code (C1)                  │
-│              The AI engine at the center             │
-├──────────┬──────────┬──────────┬──────────┬─────────┤
-│ Activity │  Memory  │  Comm    │Scheduler │  HTTP   │
-│ Monitor  │  System  │  Bridge  │          │ Service │
-│   (C2)   │   (C3)   │   (C4)   │   (C5)  │  (C6)  │
-└──────────┴──────────┴──────────┴──────────┴─────────┘
-                          │
-              ┌───────────┼───────────┐
-              ▼           ▼           ▼
-          Telegram      Lark     Web Console
-           Slack      WhatsApp     DingTalk
-                    and more...
-```
-
-### C1 -- Claude Code
-
-The AI engine. Claude Code runs in a persistent tmux session and serves as the brain of the system. It processes incoming messages, makes decisions, reads and writes memory, executes skills, and manages all other systems. Everything flows through C1.
-
-### C2 -- Activity Monitor
-
-A PM2 service that watches Claude's health. If Claude stops responding (no heartbeat within the configured interval), C2 automatically restarts it. This ensures the system stays available even after crashes or context overflows.
-
-### C3 -- Memory System
-
-A tiered, file-based memory system that gives Claude persistent knowledge across sessions. Memory ranges from always-loaded identity files to on-demand reference documents and archived history. See [Memory System](/docs/architecture/memory) for details.
-
-### C4 -- Communication Bridge
-
-The central message router. All external communication -- Telegram DMs, Lark group chats, web console sessions -- flows through C4. It queues incoming messages, delivers them to Claude via a dispatcher, and routes outgoing replies back to the correct channel. See [Communication Bridge](/docs/architecture/communication-bridge) for details.
-
-### C5 -- Scheduler
-
-A task scheduling system that lets Zylos act autonomously. Rather than only responding when prompted, the scheduler can wake Claude up at specific times or intervals to perform deferred work, periodic checks, or recurring tasks. See [Scheduler](/docs/architecture/scheduler) for details.
-
-### C6 -- HTTP Service
-
-A Caddy-based web server that handles HTTPS, reverse proxying, file sharing, and webhook endpoints. It provides the public-facing infrastructure that channels like Lark need for their webhooks. See [HTTP Service](/docs/operations/http-service) for details.
-
-## Components
-
-Components are modular add-ons that extend Zylos. Each component is a self-contained package with its own source code, configuration, and PM2 service. Components fall into two categories:
-
-- **Channel components** connect Zylos to a communication platform (Telegram, Lark, Slack, WhatsApp, and more)
-- **Capability components** add new abilities (browser automation, image generation, Notion integration)
-
-All components are managed through the `zylos` CLI. See [Components](/docs/components) for the full list.
-
-## Message Flow
-
-Here's how a typical message travels through the system:
-
-1. **User sends a message** on Telegram, Lark, or the web console
-2. **Channel component** receives the message via its protocol (long polling, webhook, or WebSocket)
-3. **C4 Communication Bridge** queues the message in its SQLite database
-4. **C4 Dispatcher** delivers the message to Claude (C1) as a conversation turn
-5. **Claude processes** the message -- reading memory, executing skills, calling tools
-6. **Claude sends a reply** via C4's send script, which routes it back to the originating channel
-7. **Channel component** delivers the reply to the user
-
-## Data Flow
+## The pieces
 
 ```
-User ──► Channel ──► C4 Queue ──► Dispatcher ──► Claude (C1)
-                                                     │
-                                                     ├── reads/writes C3 Memory
-                                                     ├── schedules via C5
-                                                     ├── replies via C4 Send
-                                                     │
-Claude (C1) ──► C4 Send ──► Channel ──► User
+  Telegram     Lark     Dashboard conversations     (other channels)
+      │          │               │
+      └──────────┴───────┬───────┘
+                         ▼
+          C4 communication bridge  ── c4.db (every message)
+                         │   one delivery lane per session group
+        ┌────────────────┼─────────────────┐
+        ▼                ▼                 ▼
+     Origin        Telegram group     Dashboard chat      runtime sessions in tmux
+     session          session            session          (Claude Code / Codex / Antigravity)
+        └──── shared: identity · memory · skills · instructions ────┘
+
+  Scheduler ──► C4              Activity monitor ──► starts, watches, restarts
+                                                     and puts sessions to sleep
+  Dashboard (conversations, monitoring, settings)    Caddy (HTTPS, optional)
 ```
 
-## Service Management
+| Piece | What it does | Runs as |
+|---|---|---|
+| Runtime agent | The AI itself. Each session is a Claude Code, Codex or Antigravity process in its own tmux session. It reads messages, uses tools and skills, writes memory and replies. | tmux sessions started by the activity monitor |
+| [Communication bridge (C4)](/docs/architecture/communication-bridge) | The single gateway for every message. Channels hand incoming messages to C4, C4 stores them and delivers them to the right session, and the agent's replies go back out through C4. | PM2 service `c4-dispatcher` |
+| [Sessions](/docs/architecture/sessions) | Each conversation (a DM, a group, a forum topic, a Dashboard conversation) gets its own session group, so conversations run in parallel and stay private to their participants. | Managed by the activity monitor |
+| [Scheduler](/docs/architecture/scheduler) | Runs one-time, recurring and interval tasks by handing them to C4 when they are due, so the agent can act while you are away. | PM2 service `scheduler` |
+| Activity monitor | The supervisor. Starts a session when its conversation needs it, tracks whether it is busy or idle, restarts it after a crash, puts idle sessions to sleep and runs the nightly maintenance jobs. | PM2 service `activity-monitor` |
+| [Memory](/docs/architecture/memory) | Plain Markdown files under `~/zylos/memory/` that every session shares. A nightly process reads the day's conversations and updates them. | Files, plus a nightly job started by the activity monitor |
+| [Skills and components](/docs/architecture/skills) | Skills are instruction packages the agent loads when a task needs them. Components are installable add-ons, such as a Telegram channel, that bring a skill and often a service of their own. | Skills: files. Components: their own PM2 services |
+| [Dashboard](/docs/dashboard) | The browser app: conversations (including the fixed Origin conversation), monitoring, schedules, memory and settings. Included with Zylos. | PM2 service `zylos-dashboard` (default port 3470) |
+| [HTTP layer](/docs/operations/http-service) | Caddy web server for HTTPS, a domain, file sharing and component routes. Optional. | PM2 service `caddy` |
 
-All core systems and components run as PM2 services. You can check their status at any time:
+## One message, end to end
+
+Here is what happens when someone sends your agent a message in a Telegram group:
+
+1. **The channel receives it.** The Telegram component, which runs as its own service, gets the message from Telegram and hands it to C4 together with the channel name and the conversation's address.
+2. **C4 stores it.** C4 writes the message to its database as pending and works out which session group the address belongs to. Each Telegram group has its own.
+3. **The session wakes if needed.** If that group's session is asleep, the dispatcher asks the activity monitor to start it. The new session loads its startup context: identity, standing instructions, the group's own rules, references, and the group's recent conversation and handoff. If the machine is already running as many sessions as it can, the message waits in the queue and the sender gets a short notice.
+4. **C4 delivers it.** The dispatcher types the message into that session's terminal, with a `reply via` line telling the agent exactly how to answer.
+5. **The agent works.** It reads memory files it needs, uses tools and skills, and may schedule follow-up work.
+6. **The agent replies through C4.** It runs the `reply via` command. C4 checks that this address belongs to the session that is sending, records the reply and passes it to the Telegram component, which posts it in the group.
+7. **Later, memory catches up.** That night the memory process reads the day's delivered conversations and updates the shared memory pages, so every session can use what was learned.
+
+When the conversation goes quiet, the activity monitor puts the session to sleep after the idle timeout (55 minutes by default) and frees its resources. The next message wakes it again. See [Sessions](/docs/architecture/sessions).
+
+## Services
+
+Everything except the agent sessions runs under PM2. A healthy 1.0 install has four core services online: `scheduler`, `c4-dispatcher`, `activity-monitor` and `zylos-dashboard`. `caddy` is present when you chose to install it, and each component with a service adds its own entry.
 
 ```bash
-# View all services
+# Status of all services
 zylos status
 
-# Or directly via PM2
-pm2 status
+# Logs (activity, scheduler, caddy or pm2)
+zylos logs activity
+
+# Or PM2 directly
+pm2 logs c4-dispatcher --lines 50
 ```
 
-Each service has its own logs accessible through PM2:
+To look at a running session's terminal, use `zylos attach` (press `Ctrl+B` then `d` to detach). In multi-session mode it attaches to Origin.
 
-```bash
-pm2 logs <service-name> --lines 50
-```
+## Where things live
 
-## File System Layout
+Everything Zylos keeps is under `~/zylos/`:
 
 ```
 ~/zylos/
-├── .env                    # All secrets and configuration
-├── .zylos/                 # Core framework files
-│   └── components.json     # Component registry
-├── .claude/
-│   └── skills/             # Source code and skill definitions
-│       ├── telegram/       #   Source, PM2 config, SKILL.md
-│       ├── lark/
-│       └── ...
-├── components/             # Runtime data per component
-│   ├── telegram/           #   config.json, logs, media
-│   ├── lark/
-│   └── ...
-├── memory/                 # C3 Memory System
-├── comm-bridge/            # C4 database and attachments
-├── scheduler/              # C5 task database
-├── pm2/                    # PM2 ecosystem configuration
-└── logs/                   # System logs
+├── .env                    # Settings and credentials (TZ, domain, API keys)
+├── ZYLOS.md                # Your own standing instructions; never overwritten by upgrades
+├── .zylos/                 # Core configuration (config.json, components.json)
+├── .claude/skills/         # Skills: built-in and installed components
+├── components/<name>/      # Each component's own config, data and logs
+├── custom-hooks/session-start/  # Optional directives injected into every session
+├── memory/                 # Shared memory
+├── comm-bridge/            # C4 database (c4.db)
+├── scheduler/              # Scheduler database (scheduler.db)
+├── activity-monitor/       # Supervisor state, logs and per-session runtime data
+├── http/                   # Caddyfile and shared public files
+├── workspace/              # Scratch space for the agent's projects
+├── logs/
+└── pm2/                    # Generated PM2 configuration (do not edit by hand)
 ```
 
-Note the separation: `.claude/skills/` holds source code and service definitions (managed by the CLI during install/upgrade), while `components/` holds runtime data like configuration, logs, and user-generated content. This separation allows clean upgrades without overwriting your settings.
+Component code lives in `.claude/skills/<name>/` and is replaced on upgrade. Component settings and data live in `components/<name>/` and are kept, so upgrades do not overwrite your configuration.
 
-## What Makes This Different
+## Read next
 
-Traditional AI assistants are stateless request-response systems. Zylos adds:
-
-- **Persistence** -- Memory survives across sessions and restarts
-- **Autonomy** -- The scheduler enables self-directed action
-- **Multi-channel** -- One brain, many interfaces
-- **Self-monitoring** -- The activity monitor ensures uptime
-- **Modularity** -- Add or remove capabilities without touching the core
+<Cards>
+  <Card title="Sessions" href="/docs/architecture/sessions">
+    Single and multi-session mode, sleep and wake, handoff, Origin.
+  </Card>
+  <Card title="Memory" href="/docs/architecture/memory">
+    What the agent remembers, where it is stored and how it is updated.
+  </Card>
+  <Card title="Communication bridge" href="/docs/architecture/communication-bridge">
+    How messages are received, delivered, answered and stored.
+  </Card>
+  <Card title="Scheduler" href="/docs/architecture/scheduler">
+    Tasks that run at a time, on a cron schedule or at an interval.
+  </Card>
+  <Card title="Skills" href="/docs/architecture/skills">
+    Built-in skills, component skills and how they are loaded.
+  </Card>
+  <Card title="Extending Zylos" href="/docs/extending">
+    Build your own skill or component.
+  </Card>
+</Cards>

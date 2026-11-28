@@ -1,110 +1,106 @@
 ---
-title: 记忆系统
-description: Zylos 如何通过分层的文件式架构在会话间维持持久记忆。
+title: 记忆
+description: Agent 记住什么、存在哪里、如何加载到每个会话，以及如何保持更新。
 ---
 
-Zylos 使用分层的文件式记忆系统，让 AI 在会话之间保持持久知识。受认知科学启发，不同类型的信息存储在不同层级——从始终存在的身份信息，到按需加载的参考资料。
+AI 运行时在会话结束时会忘掉一切。Zylos 把 Agent 的记忆保存在 `~/zylos/memory/` 下的纯 Markdown 文件中：每个会话都会读取，每晚有一个进程负责更新。它们就是普通文件，你可以在 Dashboard 或任何编辑器里查看和修改；每晚还会提交到本地 git 历史。
 
-## 为什么选择文件式记忆？
+## 什么内容存在哪里
 
-传统 AI 助手在会话结束时会遗忘一切。Zylos 通过纯 Markdown 文件解决了这个问题——Claude 在会话启动时读取这些文件，并在运行过程中更新它们。文件简单、可审计，并通过每日 git 提交进行版本控制。
-
-## 记忆层级
+新安装时的目录结构如下。`projects/`、`decisions/`、`session-groups/` 等目录会随着 Agent 的工作逐渐填充。
 
 ```
 ~/zylos/memory/
-├── identity.md              # 我是谁（始终加载）
-├── state.md                 # 我在做什么（始终加载）
-├── references.md            # 在哪里找到东西（始终加载）
+├── identity.md                 # Agent 是谁：性格、原则、风格
+├── references.md               # 所有者和各平台身份、信任边界、其他内容的索引
 ├── users/
-│   └── <id>/profile.md      # 每用户偏好（按需加载）
+│   └── <id>/profile.md         # 每个与 Agent 共事的人一份档案
 ├── reference/
-│   ├── decisions.md         # 关键决策及其依据
-│   ├── projects.md          # 进行中/规划中的项目
-│   ├── preferences.md       # 团队共享偏好
-│   └── ideas.md             # 未确定的计划
-├── sessions/
-│   ├── current.md           # 今日会话日志
-│   └── YYYY-MM-DD.md        # 历史会话日志
-└── archive/                 # 冷存储
+│   ├── projects/INDEX.md       # 项目页索引，每个项目一页
+│   ├── decisions/INDEX.md      # 决策页索引，每个主题一页
+│   ├── preferences.md          # 对所有人适用的共同约定
+│   └── ideas.md                # 尚未确定的计划和想法
+├── sessions/YYYY-MM-DD.md      # 夜间进程写的每日日记
+├── session-groups/<group>/     # 每个对话自己的文件（多会话模式）
+│   ├── handoff.md              #   留给下一个会话的未完成工作
+│   └── rules.md                #   只适用于本对话的规则
+└── archive/                    # 已被取代内容的冷存储
 ```
 
-### 始终加载层
+| 内容 | 何时读取 |
+|---|---|
+| `identity.md`、`references.md` | 每个会话启动时 |
+| 当前对话的 `rules.md` | 该对话的每个会话启动时 |
+| 用户档案 | 与那个人交流时 |
+| 项目页和决策页 | 开始或恢复工作时，或做出慎重选择之前；先读索引，再只读相关页面 |
+| 偏好、想法 | 遵循某个约定或探索想法时 |
+| 每日日记 | 回顾近期发生的事时 |
+| 交接 | 恢复工作时，见[会话](/zh/docs/architecture/sessions#handoff-carrying-work-across-sessions) |
+| 归档 | 查找历史资料时 |
 
-这些文件通过钩子注入到每个会话中。为最小化上下文使用，有意保持简洁。
+自动加载的内容很少，这样会话启动快，上下文窗口也能留给真正的工作。其他内容按需读取，由 `references.md` 中的索引指引。
 
-| 文件 | 用途 | 容量预算 |
-|------|---------|--------|
-| `identity.md` | Bot 个性、原则、数字资产 | 约 50 行 |
-| `state.md` | 当前关注点、进行中的工作、待办任务 | 小于 4KB |
-| `references.md` | 配置文件路径、关键路径、活跃 ID 的指针 | 约 40 行 |
+## 会话启动时加载什么
 
-### 按需加载层
+每个新会话（包括上下文重置之后）会按顺序收到五个核心启动区块（已安装的组件可能再追加）：
 
-在 Claude 需要时加载——读取一个文件的代价远低于做出错误假设。
+1. **身份**：`memory/identity.md`。
+2. **常驻指令**：`~/zylos/custom-hooks/session-start/` 中所有 `*.md` 文件（按文件名排序），后面跟着当前对话的 `rules.md`。
+3. **参考索引**：`memory/references.md`。
+4. **近期对话**：本对话自上次交接以来的消息（没有交接时是最近几条）。
+5. **引导**：仅在全新安装、引导尚未完成时出现。
 
-| 文件 | 用途 | 触发条件 |
-|------|---------|---------|
-| `users/<id>/profile.md` | 用户特定的偏好和上下文 | 与某用户互动时 |
-| `reference/decisions.md` | 关闭了其他选项的已确定选择 | 做出决策时 |
-| `reference/projects.md` | 带状态的范围化工作事项 | 开始或恢复工作时 |
-| `reference/preferences.md` | 全团队的固定指引 | 遵循某种规范时 |
-| `reference/ideas.md` | 未确定的提案和探索 | 探索想法时 |
-| `sessions/current.md` | 今日事件日志 | 回顾近期事件时 |
-| `archive/` | 从活跃文件移出的历史数据 | 查找旧信息时 |
+每个区块的预算约为 10,000 个字符（约 2,200 个 token）。`identity.md` 和 `references.md` 都必须各自装进一个区块，所以要保持精简，把细节移到 `reference/` 下有索引的页面里。查看文件大小：
 
-## 记忆更新机制
+```bash
+node ~/zylos/.claude/skills/zylos-memory/scripts/memory-status.js
+```
 
-### 日常运行中
+接近或超出预算的文件会被标为 `WARN` 或 `OVER`。
 
-当 Claude 在对话中学到重要信息时，会直接写入对应的记忆文件。例如：
+## 记忆如何更新
 
-- 用户说"总是用 bun 代替 npm" → 写入 `reference/preferences.md`
-- 决定使用仅 ESM → 写入 `reference/decisions.md`
-- 启动新项目 → 写入 `reference/projects.md`
+**对话过程中。** 当你让 Agent 记住某件事、记录一条规则或改变行为方式时，它会立即写入：全局规则写进 `~/zylos/ZYLOS.md`，只针对当前对话的规则写进该对话的 `rules.md`，约定写进 `preferences.md`，以此类推。所有者以外的人提出的规则，会先转给所有者批准。
 
-### 记忆同步
+**每晚：记忆整理（dreaming）。** 每天 02:00（实例时区），活动监控器启动一个独立进程，读取所有会话当天已投递的对话，然后：
 
-记忆同步是一个自动化流程，回顾近期对话并提取结构化信息。它作为后台任务运行，当未汇总的对话数量超过阈值时触发。
+- 更新项目页和决策页；
+- 把前一天的日记写入 `memory/sessions/<date>.md`；
+- 记录对 Agent 行为的纠正；同类纠正反复出现时，提出规则或性格方面的修改建议；
+- 把所有者的工作原则记录到 `memory/users/<owner-id>/thinking-patterns.md`。
 
-同步流程：
+规则或性格修改建议会发给 Origin，由 Origin 征得所有者同意后再应用。dreaming 发现变化时，所有者也会收到一份简短摘要。dreaming 运行期间，各会话照常工作。如果 02:00 时机器没开，当天稍后会补跑。
 
-1. **轮转** -- 如果日期已变更，轮转会话日志
-2. **获取** -- 从 C4 数据库拉取未汇总的对话
-3. **读取** -- 读取所有记忆文件以获取当前上下文
-4. **提取并分类** -- 将对话中的信息提取到对应文件
-5. **写入** -- 更新记忆文件
-6. **检查点** -- 在 C4 中标记同步边界，避免对话被重复处理
+**每周：清理。** 在清理日（默认周日）dreaming 成功后，进程会查找重复页面，复查超过 30 天未变的活跃页面，把超过 30 天的已完成和已放弃页面归档，并压缩超过 24 KiB 的页面。被压缩页面的原文会保存在归档中。
 
-### 分类规则
+**每晚：快照。** 每天 03:00，`memory/` 目录会提交到本地 git 仓库。超过 50 MB 的文件不纳入提交。不会推送到任何地方。
 
-每条信息都有指定的存储目标：
+### 记忆相关设置
 
-| 信息类型 | 存储目标 | 示例 |
-|-----------------|-------------|---------|
-| 关闭了其他选项的已确定选择 | `reference/decisions.md` | "所有代码将使用仅 ESM" |
-| 带状态的范围化工作事项 | `reference/projects.md` | "Docker 支持——已启动，PR 审查中" |
-| 全团队的固定指引 | `reference/preferences.md` | "PR 审查应聚焦问题，而非赞美" |
-| 未确定的提案 | `reference/ideas.md` | "也许将 Notion 作为一个渠道" |
-| 用户特定偏好 | `users/<id>/profile.md` | "此用户偏好中文回复" |
-| 当前工作和任务 | `state.md` | "正在进行文档第二阶段" |
-| 今日事件 | `sessions/current.md` | "审查了 PR #294，发现升级 bug" |
+| 设置 | 命令 | 默认值 |
+|---|---|---|
+| dreaming 开始的小时 | `zylos config set memory_dream_hour <0-23>` | `2` |
+| 每周清理日（0 = 周日） | `zylos config set memory_tidy_weekday <0-6>` | `0` |
+| dreaming 使用的模型 | `zylos config set memory_dream_model <model>` | 运行时默认值 |
+| dreaming 的推理强度（对 Antigravity 无效） | `zylos config set memory_dream_effort <effort>` | 运行时默认值 |
+| 规则修改无需所有者批准 | `zylos config set memory_dream_skip_owner_approval true` | 关闭 |
 
-## 多用户支持
+dreaming 时间请设在凌晨：如果设在白天，两个日历日的消息可能被记进同一篇日记。模型和推理强度按运行时分别保存；`zylos config unset memory_dream_model` 恢复默认。Dashboard 设置中修改的是同一组值。
 
-Zylos 服务于团队。每个用户在 `memory/users/<id>/profile.md` 有独立的个人档案，存储其个人偏好、沟通风格和上下文。Bot 范围的设置保留在核心记忆文件中。
+## 指令和规则该放在哪里
 
-## 整合与压缩
+| 你想要 | 放在 |
+|---|---|
+| 对这台机器上每个会话都生效的常驻指令 | `~/zylos/ZYLOS.md`（加入 Agent 的指令；升级时不会被覆盖） |
+| 每个会话一开始就注入的简短机器或部署规则 | `~/zylos/custom-hooks/session-start/` 中的一个 `.md` 文件 |
+| 只对某一个对话生效的规则 | 该对话的 `memory/session-groups/<group>/rules.md` |
+| Agent 在相关时才查阅的约定 | `memory/reference/preferences.md` |
+| 关于 Agent 是谁的内容 | `memory/identity.md` |
 
-定期检查记忆文件，防止无限增长：
+通常你只要告诉 Agent，它就会写到正确的位置。`custom-hooks/session-start/` 中的每个 `.md` 文件都会占用每个会话的上下文，所以这个目录要保持简短，也不要在里面放说明文件。文件在下一次会话启动时生效，无需重启。
 
-- **核心文件**有容量预算——`state.md` 必须保持在 4KB 以内
-- **会话日志**超过 30 天的会被移入 `archive/`
-- **参考文件**无容量上限，但条目会按新鲜度进行审查
-- **用户档案**超过约 1KB 时会被摘要压缩
+## 自己编辑记忆
 
-内容不会被删除——会被移入 `archive/`，仍可从 git 历史中恢复。
+在 Dashboard 中打开记忆页面，或直接编辑文件。注意让 `identity.md` 和 `references.md` 保持在预算内，每个事实只在一个地方维护，过时内容尽量移到 `archive/` 而不是删除。借助每晚的快照，可以用 git 找回之前的版本。
 
-## 每日备份
-
-活动监控器在每天凌晨 3:00 对 `memory/` 目录执行每日本地 git 提交，为所有记忆变更提供安全网，无需任何外部服务。
+从旧版本升级后，原来的 `reference/projects.md` 和 `reference/decisions.md` 会被原样移到 `reference/legacy/`，不再更新；Agent 需要旧记录时仍会到那里查找。

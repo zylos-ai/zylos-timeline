@@ -1,48 +1,129 @@
 ---
 title: Troubleshooting
-description: Common issues and how to fix them.
+description: How to diagnose a Zylos server, what to check after an upgrade, and fixes for common problems.
 ---
 
-Most problems can be fixed by telling Zylos what's wrong in conversation. If Zylos itself is unreachable, run `zylos doctor` for automated repair.
+**Start by telling the agent.** If any channel still works, describe the problem in Dashboard's Origin conversation or that channel. The agent can read its own logs, restart services and repair configuration. The steps below are for when you want to check yourself, or the agent cannot be reached.
 
-## Zylos Not Responding
+## First checks
 
-| Symptom | Cause | Resolution |
-|---------|-------|------------|
-| No replies, services running | Long task or context rotation in progress | Wait a few minutes |
-| Activity monitor restarting | Agent crashed | Automatic recovery — wait |
-| Services down | PM2 lost its process list | `zylos start` |
+```bash
+zylos status          # Agent state, PM2 services, free disk space
+zylos doctor          # Diagnose and repair
+```
 
-## Channel Issues
+`zylos doctor` checks the system, the AI runtime and its authentication, the services, the channels and available updates. When it finds problems and Claude Code is the active, signed-in runtime, it hands them to Claude Code to fix and then checks again; on other runtimes it prints manual fix hints. Use `zylos doctor --check` to diagnose without changing anything.
 
-### Telegram
+## Where the logs are
 
-- **Token expired** -- Regenerate with BotFather and update the token
-- **User blocked by policy** -- Change the DM policy or add the user to the allowlist
-- **API blocked in your region** -- Configure an HTTPS proxy
+| Log | How to read it |
+|-----|----------------|
+| Activity monitor (agent state, restarts) | `zylos logs activity` (`~/zylos/activity-log.txt`) |
+| Scheduler | `zylos logs scheduler` (`~/zylos/scheduler-log.txt`) |
+| Web access | `zylos logs caddy` (`~/zylos/http/caddy-access.log`) |
+| All PM2 services | `zylos logs pm2`, or `pm2 logs <service> --lines 50` |
+| A component | `pm2 logs zylos-<name> --lines 50`, and `~/zylos/components/<name>/logs/` |
+| Status notices sent to users | `~/zylos/activity-monitor/status-notices.log` |
 
-### Lark
+To watch the agent itself, run `zylos attach` (detach with Ctrl+B, then D).
 
-- **HTTPS not configured** -- Lark requires HTTPS; set up a domain during `zylos init`
-- **Token mismatch** -- Check that the verification token matches between the Lark developer console and Zylos
-- **App not published** -- Approve and publish the app in the Lark developer console
+## After upgrading Zylos
 
-### Web Console
+Run these checks after `zylos upgrade --self`, and after any upgrade you are unsure about.
 
-- **Can't connect** -- Check that the firewall allows the port, and that Caddy is running
+1. **Core services.** `zylos status` must show all four core services `online`: `scheduler`, `c4-dispatcher`, `activity-monitor` and `zylos-dashboard`. `caddy` is optional.
+2. **Database version.** For 1.0, this must print `2` (requires the SQLite command-line tool):
 
-## Components
+   ```bash
+   sqlite3 -readonly "${ZYLOS_DIR:-$HOME/zylos}/scheduler/scheduler.db" 'PRAGMA user_version;'
+   ```
 
-- **Upgrade broke something** -- Zylos can diagnose and recover; if unreachable, `zylos doctor` will check service health
-- **Install failed** -- Usually a network issue reaching GitHub, or Node.js below version 20
+3. **Dashboard.** Open the Dashboard address and confirm the login page loads. On the server, with the default port:
 
-## HTTPS
+   ```bash
+   curl --fail --location http://127.0.0.1:3470/
+   ```
 
-- **Certificate errors** -- Verify DNS A record points to your server IP, and port 80 is accessible for Let's Encrypt
-- **Port conflict** -- Stop other web servers using ports 80/443
+If a service is not online, run `pm2 restart <name>` and check `zylos status` again. If the upgrade output reported Dashboard as degraded, follow the next step it printed. If you upgraded with `npm install -g` instead of `zylos upgrade --self`, run `zylos init` to finish the setup, then repeat the checks.
 
-## Still Stuck?
+For upgrade commands and interrupted upgrades, see [Managing Components](/docs/components/managing-components#upgrade-zylos-itself).
 
-1. Run `zylos doctor`
-2. Check [GitHub issues](https://github.com/zylos-ai/zylos-core/issues)
-3. File a new issue with `zylos --version` output and a description of the problem
+## The agent does not reply
+
+1. Run `zylos status`. Check that the core services are online and look at the agent's state.
+2. If you received a status notice saying the runtime is unavailable, the problem is usually authentication or quota with the AI provider. Check the runtime's login; see [Runtimes](/docs/getting-started/runtimes).
+3. Run `zylos doctor`. It checks runtime authentication and services.
+4. Run `zylos attach` to see what the agent is doing. It may be busy with a long task, or starting a fresh session.
+
+The activity monitor restarts a stopped or crashed agent on its own, so a short silence often resolves itself.
+
+## All services are gone after a reboot
+
+If `zylos status` shows no services, start them:
+
+```bash
+zylos start
+```
+
+## Forgotten Dashboard password
+
+On the server:
+
+```bash
+zylos dashboard reset-password
+```
+
+In Docker:
+
+```bash
+docker exec -it zylos zylos dashboard reset-password
+```
+
+The new password is shown once. All existing sessions are signed out. If the command says the service status could not be confirmed, restart Dashboard (`pm2 restart zylos-dashboard`) and run it again.
+
+## Dashboard does not load
+
+- Check the service: `pm2 status zylos-dashboard`, and `pm2 logs zylos-dashboard --lines 50`.
+- Check it locally: `curl --fail --location http://127.0.0.1:3470/` (use your port if you changed it).
+- If it works locally but not through your domain, check Caddy; see [HTTP Service](/docs/operations/http-service#troubleshooting).
+
+## Installing or upgrading a component fails
+
+- **GitHub rate limit.** `zylos add` and `zylos upgrade` read from GitHub. On shared networks, CI or Kubernetes, provide a read-only token in `GITHUB_TOKEN` (or `GH_TOKEN`, or log in with `gh`).
+- **Network.** Check that the server can reach GitHub and the npm registry.
+- **Node.js.** Zylos needs Node.js 20 or later. Use one stable version; globally installed packages are tied to the Node.js version that installed them.
+- **Already installed.** If `zylos add` says the component or its directory already exists, use `zylos upgrade <name>`.
+- **Failed upgrade.** A failed component upgrade rolls back automatically. Read the reported step, fix the cause, and retry.
+
+## A core upgrade stops
+
+- **`DASHBOARD_STILL_INSTALLED`**: the standalone Dashboard component from 0.9.x is still installed. Run `zylos uninstall dashboard --yes` (keeps its data), then upgrade again.
+- **Interrupted upgrade**: run `zylos recovery status`, then `zylos recovery resume`. See [Managing Components](/docs/components/managing-components#if-a-core-upgrade-is-interrupted).
+- **npm `ENOTEMPTY` on the next upgrade**: an interrupted install left a leftover copy beside the package. Recovery removes it when it can, or reports its path; check that directory and remove it before upgrading again.
+
+## Channel problems
+
+Each channel guide has its own troubleshooting section:
+
+- [Telegram](/docs/channels/telegram#troubleshooting)
+- [Lark](/docs/channels/lark#troubleshooting)
+
+For any channel, start with `pm2 status zylos-<name>` and `pm2 logs zylos-<name> --lines 50`.
+
+## Logs keep growing
+
+Zylos installs the PM2 module `pm2-logrotate` during `zylos init` and `zylos upgrade --self`. If its installation failed (for example without network access), the command printed a warning with the command to run later. Check the module and its settings:
+
+```bash
+pm2 conf pm2-logrotate
+```
+
+## Wrong time in schedules or logs
+
+The instance time zone is `TZ` in `~/zylos/.env`. Change it in Dashboard Settings, or see [Configuration](/docs/components/configuration#environment-file-zylosenv).
+
+## Still stuck
+
+1. Run `zylos doctor --check` and note `zylos --version`.
+2. Search [GitHub issues](https://github.com/zylos-ai/zylos-core/issues), or ask on [Discord](https://discord.gg/GS2J39EGff).
+3. File a new issue with the version, what you expected, what happened, and relevant log lines. Remove any tokens or keys first.

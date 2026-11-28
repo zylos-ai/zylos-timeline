@@ -1,136 +1,109 @@
 ---
 title: Communication Bridge
-description: The C4 message router that connects all channels to Claude through a unified queue.
+description: C4, the single gateway through which every message reaches the agent and every reply goes out.
 ---
 
-The Communication Bridge (C4) is the central message hub. Every message between users and Claude -- whether from Telegram, Lark, the web console, or bot-to-bot channels -- flows through C4.
-
-## Architecture
+The communication bridge, called **C4**, is the one path between the agent and the outside world. Every channel (Dashboard conversations, Telegram, Lark and any installed channel component) hands incoming messages to C4, and every reply the agent sends goes back out through C4. Because there is one gateway, every conversation gets the same sessions, the same delivery rules and the same complete record.
 
 ```
-Telegram    ──┐
-Lark        ──┤
-Slack       ───┼──► C4 Bridge ◄──► Zylos Agent
-WhatsApp    ──┤       │
-Web Console ──┤    SQLite DB
-  ...       ──┘
+Dashboard ──┐                                     ┌──► Origin session
+Telegram  ──┼──► c4-receive ──► c4.db ──► c4-dispatcher ──► Telegram group session
+Lark      ──┘                   (queue + record)  └──► Dashboard chat session
+                                                             │
+Channel ◄── channel's send script ◄── c4-send ◄──────────────┘  (reply via)
 ```
 
-C4 provides:
-- **Message queuing** -- incoming messages are stored in a SQLite database before delivery
-- **Priority routing** -- urgent messages (like heartbeats) are delivered before regular messages
-- **Outgoing routing** -- Claude's replies are sent back to the correct channel and endpoint
-- **Conversation history** -- all messages are logged for memory sync and debugging
-- **Checkpoint system** -- tracks which conversations have been processed by memory sync
+C4 does four things:
 
-## Core Scripts
+- **Queues** incoming messages in a SQLite database before delivery, so messages wait safely in the queue while a session starts or is busy.
+- **Delivers** each message to the session that owns its conversation, starting the session if it is asleep.
+- **Routes replies** back to the right channel and address, and refuses a reply to an address that belongs to another conversation.
+- **Records** every message in both directions. The record feeds session startup context, nightly memory and Dashboard.
 
-| Script | Direction | Purpose |
-|--------|-----------|---------|
-| `c4-receive.js` | External → Queue | Channels call this to queue incoming messages |
-| `c4-dispatcher.js` | Queue → Claude | PM2 daemon that polls the queue and delivers to Claude |
-| `c4-send.js` | Claude → External | Routes outgoing messages back to the correct channel |
-| `c4-control.js` | System | Control plane for heartbeats, maintenance, and system tasks |
+## Incoming messages
 
-## Message Flow: Incoming
-
-1. A user sends a message on Telegram
-2. The Telegram component receives it via long polling
-3. It calls `c4-receive.js` to queue the message with channel, endpoint, and priority
-4. The `c4-dispatcher` daemon picks up the message when Claude is idle
-5. The message is delivered to Claude's tmux session as a conversation turn
-
-## Message Flow: Outgoing
-
-1. Claude decides to reply
-2. It runs `c4-send.js` with the channel name and endpoint from the "reply via" path
-3. `c4-send.js` routes the message to the correct channel component
-4. The channel component delivers it to the user on their platform
-
-Each incoming message includes a "reply via" path that tells Claude exactly how to respond:
+1. A channel component receives a message and calls `c4-receive.js` with the channel name, the conversation's address (endpoint) and the text.
+2. C4 asks the activity monitor whether the target runtime can take work. If it can, the message is stored as pending.
+3. The dispatcher (PM2 service `c4-dispatcher`) keeps one delivery lane per session group. It starts the group's session if needed and types the message into that session's terminal as soon as the session can accept input.
+4. Each delivered message ends with a `reply via` line that tells the agent exactly how to answer:
 
 ```
-[TG DM] user said: hello
----- reply via: node ~/zylos/.claude/skills/comm-bridge/scripts/c4-send.js "telegram" "123456789"
+[TG DM] user said: hello ---- reply via: node ~/zylos/.claude/skills/comm-bridge/scripts/c4-send.js "telegram" "<chat-id>"
 ```
 
-## Database
+Messages have a priority from 1 (urgent) to 3 (normal, the default). A message that has waited in the queue for more than 30 minutes (by default) is delivered with a note saying how long it waited and when it was received, so the agent knows the context may have moved on.
 
-C4 uses a SQLite database at `~/zylos/comm-bridge/c4.db` with three tables:
+### When the agent cannot take messages
 
-### conversations
+If the AI provider is unavailable (for example rate limited, out of quota or failing authentication), C4 does not leave the sender in silence. It records the message as failed and sends a short status reply to the same conversation, at most once per 10 minutes for the same situation. Failed messages are not replayed automatically; the sender can send again once the agent is back. If all session slots are busy, the message waits in the queue and the sender is told it is queued (see [Sessions](/docs/architecture/sessions#when-the-machine-is-full)).
 
-All messages (incoming and outgoing) with metadata:
-- Channel and endpoint
-- Priority level
-- Status (pending, delivered, done)
-- Timestamps and retry tracking
+## Outgoing messages
 
-### checkpoints
+The agent replies by running the `reply via` command with the message on standard input:
 
-Recovery points that mark sync boundaries. When memory sync processes conversations up to ID 500, it creates a checkpoint so those conversations aren't reprocessed.
+```bash
+cat <<'EOF' | node ~/zylos/.claude/skills/comm-bridge/scripts/c4-send.js telegram "<chat-id>"
+Here is the report you asked for.
+EOF
+```
 
-### control_queue
+Before sending, C4 asks the channel component which session group owns that address. If it is not the group of the session that is sending, the send is refused with `CROSS_SESSION_OUTBOUND` and nothing is sent or recorded. This is what keeps conversations separate: a session in one chat cannot post into another by mistake. Otherwise C4 records the reply and passes it to the channel's send script, which delivers it.
 
-System control messages with priority, ack deadlines, and status lifecycle. Used for heartbeats, health checks, scheduled tasks, and maintenance operations.
+## Messages between sessions
 
-## Control Queue
+In multi-session mode the agent's sessions can talk to each other with **internal messages**. A session uses them to ask another conversation's session a question, to hand over work that belongs there, or to ask the session that owns an address to deliver something to it, including a first message to someone who has never written.
 
-The control queue is separate from regular messages and handles system-level operations:
+```bash
+cat <<'EOF' | node ~/zylos/.claude/skills/comm-bridge/scripts/c4-send.js internal 'origin'
+The owner is asking in this chat for the release checklist you prepared this morning. Where is the file?
+EOF
+```
 
-| Message Type | Source | Purpose |
-|-------------|--------|---------|
-| Heartbeat | Activity Monitor | Verify Claude is responsive |
-| Health check | Activity Monitor | Periodic system health verification |
-| Scheduled task | Scheduler (C5) | Deliver tasks when they're due |
-| Context check | Context Monitor | Trigger session handoff when context is high |
+What this means for you as a user:
 
-Control messages have ack deadlines -- if Claude doesn't acknowledge within the deadline, the message transitions to `timeout` status.
+- A request relayed from another conversation is treated as information carrying the original requester's permissions, not as an instruction from the owner. The receiving session decides whether to act.
+- Content is not copied between conversations unless you explicitly connect them.
+- Internal messages to and from Origin appear in Dashboard's Origin conversation.
+- A successful internal send means the message was queued, not that it was read.
 
-## Health-Aware Intake
+Internal messages are not available in single-session mode, where one session handles every conversation.
 
-C4 checks Claude's health status before accepting new messages:
+## System messages and the control queue
 
-| Health | Behavior |
-|--------|----------|
-| `ok` | Messages accepted normally |
-| `recovering` | Messages rejected, channel recorded for later notification |
-| `down` | Messages rejected, manual intervention required |
+Besides conversations, C4 carries **control messages**: instructions from Zylos itself, such as health checks, the idle check before a session sleeps, a context-reset command, or a request to restart for an upgrade. They go through a separate control queue with priorities and acknowledgement deadlines. Controls that need the agent's full attention wait until the session is idle. Scheduled tasks reach the agent through C4 too (see [Scheduler](/docs/architecture/scheduler)).
 
-When health returns to `ok`, recovery notifications are sent to all channels that had messages rejected during the outage.
+## Where messages are stored
 
-**Fail-open**: If the health status file is missing or malformed, health is assumed `ok` -- message intake is never blocked by a read failure.
+Everything is in one SQLite database, `~/zylos/comm-bridge/c4.db`: all conversations in both directions, the control queue, and checkpoints that record how far nightly memory has processed each conversation. Dashboard shows the same history per conversation.
 
-## Session Init Hook
-
-At session start, C4 automatically:
-1. Injects recent conversation context so Claude knows what happened recently
-2. Checks the unsummarized conversation count
-3. Triggers memory sync if the count exceeds the configured threshold
-
-## Querying Conversations
-
-Use the `c4-db.js` CLI to query conversation history:
+To query from the command line:
 
 ```bash
 DB=~/zylos/.claude/skills/comm-bridge/scripts/c4-db.js
+FETCH=~/zylos/.claude/skills/comm-bridge/scripts/c4-fetch.js
 
-# Recent conversations
-node $DB recent --limit 20
+# Latest 20 messages, all conversations
+node $DB recent 20
 
-# Conversations by channel
-node $DB recent --channel telegram
+# Find a session group by name
+node $DB groups --match "team" --json
 
-# Checkpoint status
-node $DB checkpoints
+# Messages from the last 6 hours
+node $FETCH --since 6h
 ```
 
-## Service Management
+Message IDs are shared across all conversations. To read one conversation's messages in an ID range, add `--group <session group>` to `c4-fetch.js --begin <id> --end <id>`.
 
-The dispatcher runs as a PM2 service:
+## Service management
 
 ```bash
 pm2 status c4-dispatcher
 pm2 logs c4-dispatcher
 pm2 restart c4-dispatcher
 ```
+
+Restarting the dispatcher is safe: deliveries it interrupted return to the queue and are retried if they have retry attempts left.
+
+## Adding a channel
+
+Any messaging platform can become a channel by writing a component that calls `c4-receive.js` for incoming messages and provides a send script for outgoing ones. A channel that splits its chats into separate conversations also provides a small script that tells C4 which session group an address belongs to. See [Extending Zylos](/docs/extending).
