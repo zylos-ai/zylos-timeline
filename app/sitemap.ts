@@ -37,6 +37,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
             priority: 0.3,
         },
         {
+            path: '/app/privacy',
+            lastModified: new Date('2026-11-29'),
+            changeFrequency: 'yearly' as const,
+            priority: 0.3,
+        },
+        {
             path: '/terms',
             lastModified: new Date('2026-01-13'),
             changeFrequency: 'yearly' as const,
