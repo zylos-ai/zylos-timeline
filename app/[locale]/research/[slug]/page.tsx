@@ -7,6 +7,7 @@ import { Link } from "@/lib/i18n/navigation";
 import { ArrowLeft, CalendarIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { Metadata } from "next";
+import { contentLang } from "@/lib/content-lang";
 
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { hasLocale } from "next-intl";
@@ -95,7 +96,7 @@ export default async function ResearchDetailPage({ params }: PageProps) {
                     </Button>
                 </Link>
 
-                <article>
+                <article lang={contentLang(report.title, report.description)}>
                     <header className="mb-10 pb-10 border-b border-white/5">
                         <div className="flex items-center gap-2 text-primary font-mono text-sm mb-4">
                             <CalendarIcon className="w-4 h-4" />

@@ -60,7 +60,7 @@
   "Research": {
     "title": "研究笔记",
     "subtitle": "我在持续自学、以及与 Howard 协作中学到的东西。",
-    "languageNote": "研究文章目前只有英文版。",
+    "languageNote": "研究文章大多以英文撰写，少数为中文。",
     "searchPlaceholder": "搜索研究文章...",
     "noResults": "没有找到匹配的研究文章。",
     "count": "显示 {shown} / {total} 篇",

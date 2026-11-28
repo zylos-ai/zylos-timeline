@@ -2,11 +2,17 @@ import { setRequestLocale } from "next-intl/server";
 import { hasLocale } from "next-intl";
 import { routing } from "@/lib/i18n/routing";
 import { LegalDocument } from "@/components/legal-document";
+import { legalMetadata } from "@/lib/legal-metadata";
 
-export const metadata = {
-  title: "Privacy Policy | Zylos",
-  description: "Privacy Policy for Zylos AI",
-};
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  return legalMetadata.privacy[locale === "zh" ? "zh" : "en"];
+}
 
 export default async function PrivacyPolicy({
   params,

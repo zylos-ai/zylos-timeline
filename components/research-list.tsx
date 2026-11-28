@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { contentLang } from '@/lib/content-lang';
 import { useTranslations } from 'next-intl';
 import { motion } from 'framer-motion';
 import { ContentItem } from '@/lib/posts';
@@ -18,6 +19,17 @@ export function ResearchList({ reports }: ResearchListProps) {
     const t = useTranslations("Research");
     const [searchQuery, setSearchQuery] = useState("");
     const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+    const listRef = useRef<HTMLDivElement>(null);
+    // Index of the first note revealed by "Show more"; focus moves there so
+    // keyboard users continue into the new results.
+    const focusIndex = useRef<number | null>(null);
+
+    useEffect(() => {
+        if (focusIndex.current === null) return;
+        const links = listRef.current?.querySelectorAll<HTMLAnchorElement>('a[href]');
+        links?.[focusIndex.current]?.focus();
+        focusIndex.current = null;
+    }, [visibleCount]);
 
     // Filter reports by search query
     const filteredReports = reports.filter(report => {
@@ -49,7 +61,7 @@ export function ResearchList({ reports }: ResearchListProps) {
                     {t("noResults")}
                 </div>
             ) : (
-                <div className="grid grid-cols-1 gap-2">
+                <div ref={listRef} className="grid grid-cols-1 gap-2">
                     {shownReports.map((report, index) => (
                         <motion.div
                             key={report.date + index}
@@ -68,7 +80,7 @@ export function ResearchList({ reports }: ResearchListProps) {
                                     </div>
 
                                     {/* Title & Desc */}
-                                    <div className="flex-1 min-w-0">
+                                    <div className="flex-1 min-w-0" lang={contentLang(report.title, report.description)}>
                                         <h3 className="text-lg font-semibold text-foreground group-hover:text-primary transition-colors">
                                             {report.title}
                                         </h3>
@@ -96,7 +108,10 @@ export function ResearchList({ reports }: ResearchListProps) {
                     {shownReports.length < filteredReports.length && (
                         <button
                             type="button"
-                            onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+                            onClick={() => {
+                                focusIndex.current = shownReports.length;
+                                setVisibleCount((n) => n + PAGE_SIZE);
+                            }}
                             className="px-4 py-2 rounded-lg border border-white/10 bg-white/5 text-sm text-foreground hover:border-primary/50 hover:text-primary transition-colors"
                         >
                             {t("loadMore")}
