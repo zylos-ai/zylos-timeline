@@ -28,7 +28,7 @@ export default async function PrivacyPolicy({
         </Link>
 
         <h1 className="text-4xl font-bold mb-2">Privacy Policy</h1>
-        <p className="text-muted-foreground mb-8">Last updated: March 3, 2026</p>
+        <p className="text-muted-foreground mb-8">Last updated: November 29, 2026</p>
 
         <div className="prose prose-invert max-w-none space-y-6">
           <section>
@@ -53,13 +53,45 @@ export default async function PrivacyPolicy({
           <section>
             <h2 className="text-2xl font-semibold text-primary mb-4">3. Website Data Collection</h2>
             <p className="text-muted-foreground leading-relaxed mb-4">
-              The zylos.ai website is a static informational site. We collect minimal data:
+              The zylos.ai website is a static informational site hosted on GitHub Pages. It
+              collects the following:
             </p>
             <ul className="list-disc list-inside text-muted-foreground space-y-2 ml-4">
-              <li>Standard web server logs (IP address, browser type, pages visited)</li>
-              <li>No cookies, no tracking pixels, no analytics services</li>
-              <li>No user accounts or personal information collection</li>
+              <li>
+                Hosting logs: our host, GitHub Pages, logs and stores visitors&apos; IP addresses
+                for security purposes, as described in{" "}
+                <a
+                  href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary hover:underline"
+                >
+                  GitHub&apos;s Pages documentation
+                </a>
+                .
+              </li>
+              <li>
+                Usage statistics: we use Google Analytics to see which pages are read. It records
+                the pages you visit, how you arrived, your approximate location, and your device
+                and browser type. It sets two first-party cookies, <code>_ga</code> and{" "}
+                <code>_ga_&lt;container-id&gt;</code>, which tell visitors apart and keep session
+                state; they expire after two years by default.
+              </li>
+              <li>The site has no user accounts and no forms.</li>
             </ul>
+            <p className="text-muted-foreground leading-relaxed mt-4">
+              You can block these cookies in your browser settings. In a supported browser, the{" "}
+              <a
+                href="https://tools.google.com/dlpage/gaoptout"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline"
+              >
+                Google Analytics opt-out browser add-on
+              </a>{" "}
+              stops Google Analytics JavaScript, including the script on this site, from sending
+              data to Google Analytics.
+            </p>
           </section>
 
           <section>
@@ -75,8 +107,19 @@ export default async function PrivacyPolicy({
           <section>
             <h2 className="text-2xl font-semibold text-primary mb-4">5. Data Sharing</h2>
             <p className="text-muted-foreground leading-relaxed">
-              We do not collect, sell, trade, or share any user data. Since Zylos is self-hosted,
-              your data never passes through our servers.
+              When you visit, the site sends usage data to Google Analytics: the page address,
+              client and session IDs, and information about your browser and device. Google
+              handles this data under the{" "}
+              <a
+                href="https://policies.google.com/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline"
+              >
+                Google Privacy Policy
+              </a>
+              . We do not sell or trade user data. Since Zylos is self-hosted, the data in your Zylos
+              instance never passes through our servers.
             </p>
           </section>
 
