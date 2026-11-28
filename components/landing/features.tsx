@@ -1,19 +1,19 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Brain, Activity, Network, Terminal, Puzzle } from "lucide-react";
+import { Brain, Activity, Network, Terminal, LayoutDashboard } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
 import type { LucideIcon } from "lucide-react";
 
-type FeatureKey = "oneConsciousness" | "contextGuaranteed" | "selfHealing" | "bestInClass" | "openClaw";
+type FeatureKey = "oneConsciousness" | "contextGuaranteed" | "selfHealing" | "bestInClass" | "dashboard";
 
 const featureConfigs: { key: FeatureKey; icon: LucideIcon; className: string }[] = [
     { key: "oneConsciousness", icon: Network, className: "" },
     { key: "contextGuaranteed", icon: Brain, className: "" },
     { key: "selfHealing", icon: Activity, className: "" },
     { key: "bestInClass", icon: Terminal, className: "" },
-    { key: "openClaw", icon: Puzzle, className: "md:col-span-2" },
+    { key: "dashboard", icon: LayoutDashboard, className: "md:col-span-2" },
 ];
 
 export function LandingFeatures() {

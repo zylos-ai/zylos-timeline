@@ -54,11 +54,7 @@ export function LandingHero() {
                     </p>
 
                     <p className="text-sm text-muted-foreground/70 mb-10 max-w-xl mx-auto lg:mx-0 font-mono">
-                        {t.rich("compatibility", {
-                            link: (chunks) => (
-                                <a href="https://github.com/openclaw/openclaw" className="text-primary/80 hover:text-primary transition-colors" target="_blank" rel="noopener noreferrer">{chunks}</a>
-                            ),
-                        })}
+                        {t("runtimes")}
                     </p>
 
                     <div className="flex flex-col items-center lg:items-start gap-4">
@@ -107,7 +103,7 @@ export function LandingHero() {
                     {[
                         { label: "Telegram", x: 0, y: -180, delay: 0 },
                         { label: "Lark", x: 160, y: 100, delay: 1 },
-                        { label: "Web", x: -160, y: 100, delay: 2 },
+                        { label: "Dashboard", x: -160, y: 100, delay: 2 },
                     ].map((node, i) => (
                         <motion.div
                             key={node.label}
