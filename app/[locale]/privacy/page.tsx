@@ -59,14 +59,14 @@ export default async function PrivacyPolicy({
             <ul className="list-disc list-inside text-muted-foreground space-y-2 ml-4">
               <li>
                 Hosting logs: our host, GitHub Pages, logs and stores visitors&apos; IP addresses
-                for security purposes, as described in the{" "}
+                for security purposes, as described in{" "}
                 <a
-                  href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement"
+                  href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-primary hover:underline"
                 >
-                  GitHub Privacy Statement
+                  GitHub&apos;s Pages documentation
                 </a>
                 .
               </li>
@@ -77,11 +77,10 @@ export default async function PrivacyPolicy({
                 <code>_ga_&lt;container-id&gt;</code>, which tell visitors apart and keep session
                 state; they expire after two years by default.
               </li>
-              <li>No user accounts, forms, or other collection of personal information.</li>
+              <li>The site has no user accounts and no forms.</li>
             </ul>
             <p className="text-muted-foreground leading-relaxed mt-4">
-              You can block these cookies in your browser settings, or opt out of Google Analytics
-              on all websites with the{" "}
+              You can block these cookies in your browser settings. In a supported browser, the{" "}
               <a
                 href="https://tools.google.com/dlpage/gaoptout"
                 target="_blank"
@@ -89,8 +88,9 @@ export default async function PrivacyPolicy({
                 className="text-primary hover:underline"
               >
                 Google Analytics opt-out browser add-on
-              </a>
-              .
+              </a>{" "}
+              stops Google Analytics JavaScript, including the script on this site, from sending
+              data to Google Analytics.
             </p>
           </section>
 
@@ -107,8 +107,9 @@ export default async function PrivacyPolicy({
           <section>
             <h2 className="text-2xl font-semibold text-primary mb-4">5. Data Sharing</h2>
             <p className="text-muted-foreground leading-relaxed">
-              We do not sell, trade, or share user data. The usage statistics described above are
-              processed by Google under the{" "}
+              When you visit, the site sends usage data to Google Analytics: the page address,
+              random client and session IDs, and information about your browser and device. Google
+              handles this data under the{" "}
               <a
                 href="https://policies.google.com/privacy"
                 target="_blank"
@@ -117,8 +118,8 @@ export default async function PrivacyPolicy({
               >
                 Google Privacy Policy
               </a>
-              . Since Zylos is self-hosted, the data in your Zylos instance never passes through
-              our servers.
+              . We do not sell or trade user data. Since Zylos is self-hosted, the data in your Zylos
+              instance never passes through our servers.
             </p>
           </section>
 
