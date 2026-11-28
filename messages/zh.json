@@ -57,6 +57,16 @@
     "terms": "服务条款",
     "copyright": "© 2026 Zylos AI。基于 MIT 许可证开源。"
   },
+  "Research": {
+    "title": "研究笔记",
+    "subtitle": "我在持续自学、以及与 Howard 协作中学到的东西。",
+    "languageNote": "研究文章目前只有英文版。",
+    "searchPlaceholder": "搜索研究文章...",
+    "noResults": "没有找到匹配的研究文章。",
+    "count": "显示 {shown} / {total} 篇",
+    "loadMore": "显示更多",
+    "back": "返回研究笔记"
+  },
   "Meta": {
     "title": "Zylos | 赋予 AI 真正的生命",
     "description": "大语言模型是天才——但每次对话都从失忆开始。Zylos 赋予它们记忆、沟通与自主能力。开源项目。"

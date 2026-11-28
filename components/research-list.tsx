@@ -1,24 +1,30 @@
 "use client";
 
 import React, { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { motion } from 'framer-motion';
 import { ContentItem } from '@/lib/posts';
 import { ArrowRight, Search, FileText } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import Link from 'next/link';
+import { Link } from '@/lib/i18n/navigation';
 
 interface ResearchListProps {
     reports: ContentItem[];
 }
 
+const PAGE_SIZE = 30;
+
 export function ResearchList({ reports }: ResearchListProps) {
+    const t = useTranslations("Research");
     const [searchQuery, setSearchQuery] = useState("");
+    const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
     // Filter reports by search query
     const filteredReports = reports.filter(report => {
         return report.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
             report.description?.toLowerCase().includes(searchQuery.toLowerCase());
     });
+    const shownReports = filteredReports.slice(0, visibleCount);
 
     return (
         <div className="space-y-6">
@@ -27,9 +33,12 @@ export function ResearchList({ reports }: ResearchListProps) {
                 <div className="relative w-full md:w-96">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
-                        placeholder="Search protocols..."
+                        placeholder={t("searchPlaceholder")}
                         value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onChange={(e) => {
+                            setSearchQuery(e.target.value);
+                            setVisibleCount(PAGE_SIZE);
+                        }}
                         className="pl-9 bg-white/5 border-white/10 text-foreground placeholder:text-muted-foreground/50 focus:border-primary/50"
                     />
                 </div>
@@ -37,16 +46,16 @@ export function ResearchList({ reports }: ResearchListProps) {
 
             {filteredReports.length === 0 ? (
                 <div className="text-center py-20 text-muted-foreground">
-                    No matching research reports found.
+                    {t("noResults")}
                 </div>
             ) : (
                 <div className="grid grid-cols-1 gap-2">
-                    {filteredReports.map((report, index) => (
+                    {shownReports.map((report, index) => (
                         <motion.div
                             key={report.date + index}
                             initial={{ opacity: 0, x: -10 }}
                             animate={{ opacity: 1, x: 0 }}
-                            transition={{ duration: 0.2, delay: index * 0.05 }}
+                            transition={{ duration: 0.2, delay: (index % PAGE_SIZE) * 0.02 }}
                         >
                             <Link href={`/research/${report.slug}`}>
                                 <div className="group flex flex-col md:flex-row md:items-center gap-4 p-4 rounded-xl hover:bg-white/5 border border-transparent hover:border-white/5 transition-all cursor-pointer">
@@ -76,6 +85,23 @@ export function ResearchList({ reports }: ResearchListProps) {
                             </Link>
                         </motion.div>
                     ))}
+                </div>
+            )}
+
+            {filteredReports.length > 0 && (
+                <div className="flex flex-col items-center gap-3 pt-4">
+                    <span className="text-sm text-muted-foreground">
+                        {t("count", { shown: shownReports.length, total: filteredReports.length })}
+                    </span>
+                    {shownReports.length < filteredReports.length && (
+                        <button
+                            type="button"
+                            onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+                            className="px-4 py-2 rounded-lg border border-white/10 bg-white/5 text-sm text-foreground hover:border-primary/50 hover:text-primary transition-colors"
+                        >
+                            {t("loadMore")}
+                        </button>
+                    )}
                 </div>
             )}
         </div>
