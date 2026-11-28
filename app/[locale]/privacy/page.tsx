@@ -108,7 +108,7 @@ export default async function PrivacyPolicy({
             <h2 className="text-2xl font-semibold text-primary mb-4">5. Data Sharing</h2>
             <p className="text-muted-foreground leading-relaxed">
               When you visit, the site sends usage data to Google Analytics: the page address,
-              random client and session IDs, and information about your browser and device. Google
+              client and session IDs, and information about your browser and device. Google
               handles this data under the{" "}
               <a
                 href="https://policies.google.com/privacy"
