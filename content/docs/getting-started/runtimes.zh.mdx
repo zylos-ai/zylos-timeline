@@ -69,7 +69,7 @@ zylos runtime codex      # 把默认运行时改为 Codex
 Error [CONFIRMATION_REQUIRED]: This change may interrupt origin. Rerun zylos runtime codex with --yes to confirm.
 ```
 
-加上 `--yes` 重新执行，这些会话会立即在新运行时上重启。正在回答中的会话会被打断。
+加上 `--yes` 重新执行即表示确认。Zylos 随后会请求这些会话在新运行时上重启，正在回答中的会话会被打断。重启请求可能一直处于等待状态，也可能失败。命令会报告每个会话的结果；之后请用 `zylos status` 确认，没有重启成功的会话会在下次启动时改用新运行时。
 
 也可以在切换的同时保存凭证：
 

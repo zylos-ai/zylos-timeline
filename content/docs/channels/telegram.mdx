@@ -86,6 +86,11 @@ The easiest way to change access is to ask the agent, for example "Add @alice to
 - `mention`: the bot answers only when @mentioned
 - `smart`: the bot receives every message in the group, without an @mention
 
+**Smart groups need Telegram's group privacy out of the way.** Bots start with group privacy on, and then Telegram does not send them ordinary group messages. Do one of the following:
+
+- In @BotFather, send `/setprivacy`, choose your bot and disable privacy. If the bot is already in the group, remove it and add it again; Telegram applies the change only after that.
+- Make the bot an admin of the group. Admin bots receive all messages.
+
 When the owner @mentions the bot in a text message, it replies even in a group that is not configured, unless `groupPolicy` is `disabled`.
 
 **Forum topics:** in a forum group, each topic gets its own session, so separate topics keep separate threads of work. Ordinary groups and the forum's General area count as one conversation. See [Sessions](/docs/architecture/sessions).

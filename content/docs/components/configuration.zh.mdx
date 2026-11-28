@@ -76,7 +76,7 @@ zylos config unset <key>           # 删除某一项（仅部分键支持）
 |----|------|------|
 | `domain` | 域名 | Caddy 和 Dashboard 链接使用的服务器域名，通过 `zylos init` 设置 |
 | `protocol` | `https`、`http` | 修改后会重写 Caddyfile 并重新加载 Caddy。详见 [HTTP 服务](/zh/docs/operations/http-service) |
-| `language` | `zh`、`en` | 系统通知的语言，也可在 Dashboard 的 **This machine → System notification language** 中设置。`unset` 会恢复旧版文案 |
+| `language` | `zh`、`en` | 系统通知的语言，也可在 Dashboard 的 **设置 → 本机运行 → 系统通知语言** 中设置。`unset` 会恢复旧版文案 |
 | `alert_target` | `channel:endpoint` 或 `default` | 系统告警发往哪里。未设置时，告警发到 Dashboard 的 Origin 对话 |
 | `daily_upgrade_enabled` | `true`、`false` | 每天当地时间 5:00 自动升级 Claude Code，默认关闭 |
 
@@ -98,7 +98,7 @@ pm2 restart zylos-<name>
 
 ## Dashboard 设置
 
-Dashboard 默认监听 `127.0.0.1` 的 `3470` 端口，两者都可以在 `~/zylos/components/dashboard/config.json`（`host`、`port`）中修改。改完后用 `pm2 restart zylos-dashboard` 重启；如果改了端口，还要运行 `zylos init` 重写 Web 路由。
+本机安装时，Dashboard 默认监听 `127.0.0.1` 的 `3470` 端口，两者都可以在 `~/zylos/components/dashboard/config.json`（`host`、`port`）中修改。改完后用 `pm2 restart zylos-dashboard` 重启。改端口不会同步到 Caddy 路由，运行 `zylos init` 也不会；请按 [修改 Dashboard 端口](/zh/docs/operations/http-service#changing-dashboards-port) 手动修改路由。
 
 这个文件里只保存 Dashboard 密码的哈希值，不要在这里改密码，请使用 `zylos dashboard reset-password`。详见 [Dashboard](/zh/docs/dashboard)。
 
@@ -114,7 +114,7 @@ Agent 的指令文件（例如 Claude Code 下的 `~/zylos/CLAUDE.md`）由 Zylo
 |--------|------|
 | 组件的 `config.json` 或它在 `.env` 中的值 | `pm2 restart zylos-<name>` |
 | `TZ` | `pm2 restart scheduler activity-monitor c4-dispatcher`（或确认 Dashboard 提示的重启） |
-| Dashboard 的 `config.json` | `pm2 restart zylos-dashboard` |
+| Dashboard 的 `config.json` | `pm2 restart zylos-dashboard`；改了端口还要手动修改 Caddy 路由并运行 `pm2 reload caddy` |
 | 用 `zylos config set` 修改 `protocol` | 无需重启，Caddy 会自动重新加载 |
 | `language` | 无需重启，新通知即生效 |
 | `ZYLOS.md` 或会话启动指令 | 无需重启，下一个会话生效 |

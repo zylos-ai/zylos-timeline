@@ -25,7 +25,7 @@ Each agent has one **owner**, recorded in the agent's memory. The owner's identi
 
 - `zylos init` generates a random Dashboard password and shows it **once** (quiet and Docker installs do not print it; run `zylos dashboard reset-password` to get one). Only a hash is stored.
 - To set a new password, run `zylos dashboard reset-password` on the server (or `docker exec -it zylos zylos dashboard reset-password` in Docker). It shows the new password once and signs out every existing browser and API session.
-- By default Dashboard listens only on `127.0.0.1:3470`. It is reachable from outside only through Caddy at `https://<your-domain>/dashboard/`, if you configured a domain. See [HTTP Service](/docs/operations/http-service).
+- In the default native setup, Dashboard listens only on `127.0.0.1:3470`. It is reachable from outside only through Caddy at `https://<your-domain>/dashboard/`, if you configured a domain. Docker is different: `docker run -p 3470:3470` and the official `docker-compose.yml` publish the Dashboard port on every interface of the host, so restrict access to it. See [HTTP Service](/docs/operations/http-service).
 - The Settings switch **Allow remote access to conversations and terminal** is off by default. While it is off, other Dashboards in a fleet cannot read or send in this instance's conversations or use its terminal.
 
 Keep the password out of files, shell history and chat.
@@ -46,11 +46,19 @@ Change access by asking the agent ("Add @alice to the Telegram allowlist") or wi
 
 ## Privacy between conversations
 
-The agent is present in many conversations at once, and keeps them apart:
+The agent is present in many conversations at once. Zylos routes them apart, but routing is not an access barrier.
 
-- Each DM, group, topic and Dashboard conversation has its own session. Participants see only their own conversation.
-- A reply always goes back along the path of the incoming message.
-- Even the same person's conversations on different channels stay separate unless that person explicitly connects them.
+What is kept apart:
+
+- In multi mode, each DM, group, topic and Dashboard conversation normally runs in its own session, and that session's working context holds only its own conversation.
+- A reply goes back to the address the incoming message came from.
+
+What is not:
+
+- All sessions are the same agent, with the same machine, files and memory. The agent can read the history of other conversations when it needs to.
+- In single mode, messages from every channel go to the one Origin session.
+
+On top of the routing, the agent is instructed to keep each conversation's content to that conversation, and to keep even the same person's conversations on different channels separate unless that person connects them. This is the agent's behavior, not a technical guarantee. Do not rely on it to keep secrets from people who can talk to the agent.
 
 ## Credentials
 

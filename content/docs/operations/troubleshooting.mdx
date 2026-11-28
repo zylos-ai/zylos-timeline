@@ -12,7 +12,7 @@ zylos status          # Agent state, PM2 services, free disk space
 zylos doctor          # Diagnose and repair
 ```
 
-`zylos doctor` checks the system, the AI runtime and its authentication, the services, the channels and available updates. When it finds problems and Claude Code is the active, signed-in runtime, it hands them to Claude Code to fix and then checks again; on other runtimes it prints manual fix hints. Use `zylos doctor --check` to diagnose without changing anything.
+`zylos doctor` checks the system, the AI runtime and its authentication, the services, the channels and available updates. When it finds problems and Claude Code is the active, signed-in runtime, it hands them to Claude Code to fix and then checks again; on other runtimes it prints manual fix hints. Use `zylos doctor --check` to skip the AI-assisted repair. It can still tighten the permissions of `~/zylos/.env` if other users can read it.
 
 ## Where the logs are
 
@@ -32,7 +32,7 @@ To watch the agent itself, run `zylos attach` (detach with Ctrl+B, then D).
 Run these checks after `zylos upgrade --self`, and after any upgrade you are unsure about.
 
 1. **Core services.** `zylos status` must show all four core services `online`: `scheduler`, `c4-dispatcher`, `activity-monitor` and `zylos-dashboard`. `caddy` is optional.
-2. **Database version.** For 1.0, this must print `2` (requires the SQLite command-line tool):
+2. **Database version.** For 1.0, the scheduler database must print `3` (requires the SQLite command-line tool):
 
    ```bash
    sqlite3 -readonly "${ZYLOS_DIR:-$HOME/zylos}/scheduler/scheduler.db" 'PRAGMA user_version;'
@@ -91,9 +91,9 @@ The new password is shown once. All existing sessions are signed out. If the com
 
 - **GitHub rate limit.** `zylos add` and `zylos upgrade` read from GitHub. On shared networks, CI or Kubernetes, provide a read-only token in `GITHUB_TOKEN` (or `GH_TOKEN`, or log in with `gh`).
 - **Network.** Check that the server can reach GitHub and the npm registry.
-- **Node.js.** Zylos needs Node.js 20 or later. Use one stable version; globally installed packages are tied to the Node.js version that installed them.
+- **Node.js.** Zylos needs Node.js 20.20.0 or later. Use one stable version; globally installed packages are tied to the Node.js version that installed them.
 - **Already installed.** If `zylos add` says the component or its directory already exists, use `zylos upgrade <name>`.
-- **Failed upgrade.** A failed component upgrade rolls back automatically. Read the reported step, fix the cause, and retry.
+- **Failed upgrade.** Most failed steps roll the component back, but the rollback can fail too, and route or hook problems are only reported as skipped. Read the reported steps, fix the cause, and retry. See [Managing components](/docs/components/managing-components).
 
 ## A core upgrade stops
 

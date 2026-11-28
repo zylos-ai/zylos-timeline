@@ -7,17 +7,17 @@ Dashboard 是你的 Zylos Agent 的浏览器应用。你可以在这里和 Agent
 
 ## 打开 Dashboard
 
-Dashboard 以 PM2 服务 `zylos-dashboard` 运行，监听本机（`127.0.0.1`）的 `3470` 端口。访问地址取决于安装方式：
+Dashboard 以 PM2 服务 `zylos-dashboard` 运行，端口为 `3470`。本机安装时它只监听本机（`127.0.0.1`）。访问地址取决于安装方式：
 
 | 部署方式 | 地址 |
 |---|---|
 | Caddy + 域名（`--domain`） | `https://<你的域名>/dashboard/` |
 | 没有域名，或使用了 `--no-caddy` | `http://127.0.0.1:3470/`，只能在本机访问 |
-| Docker（`-p 3470:3470`） | `http://localhost:3470/` |
+| Docker（`-p 3470:3470`） | `http://localhost:3470/`；发布出去的端口其他电脑也能访问 |
 
-`zylos init` 结束时会打印正确的地址。要从其他电脑访问 Dashboard，请用 Caddy 配置域名，见 [HTTP 服务](/zh/docs/operations/http-service)。
+`zylos init` 结束时会打印正确的地址，请以它为准（可能是 `http://`）。要从其他电脑访问 Dashboard，请用 Caddy 配置域名，见 [HTTP 服务](/zh/docs/operations/http-service)。
 
-要修改端口或监听地址，编辑 `~/zylos/components/dashboard/config.json` 中的 `port` 和 `host`，然后运行 `pm2 restart zylos-dashboard`。改了端口之后，再运行一次 `zylos init`，让 Caddy 路由同步更新。
+要修改端口或监听地址，编辑 `~/zylos/components/dashboard/config.json` 中的 `port` 和 `host`，然后运行 `pm2 restart zylos-dashboard`。Caddy 路由会保留旧端口，重新运行 `zylos init` 也不会更新；请按 [修改 Dashboard 端口](/zh/docs/operations/http-service#changing-dashboards-port) 手动修改。
 
 ## 登录
 
@@ -93,4 +93,4 @@ zylos session-mode switch single   # 或：multi
 zylos session-mode status
 ```
 
-切换时 Origin 会继续运行。其他会话会在进行中的投递结束后停止，即使还在工作，所以正在进行的回答可能被打断。排队中的消息会保留：它们会汇总进接手会话的交接记录（单会话模式下是 Origin），而不是逐条投递。如果想让新安装直接使用单会话模式，安装时加上 `--session-mode single`。
+切换时 Origin 会继续运行。其他会话会在进行中的投递结束后停止，即使还在工作，所以正在进行的回答可能被打断。切换期间投递会暂停。排队中的消息会保留，切换完成后按新模式投递（单会话模式下全部交给 Origin）。例外：切换到单会话时，Agent 各会话之间排队中的内部消息，如果发往 Origin 以外的会话，会被作废。如果想让新安装直接使用单会话模式，安装时加上 `--session-mode single`。

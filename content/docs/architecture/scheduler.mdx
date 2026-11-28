@@ -19,9 +19,9 @@ The agent creates the task with the scheduler CLI and tells you what it schedule
 
 1. Every 5 seconds the scheduler looks for pending tasks that are due.
 2. It hands the due task to C4 as a scheduler message. C4 decides when to deliver it: to which session, whether the runtime is healthy, whether to wait for idle, and in what order.
-3. As soon as C4 confirms it has received the task, the run counts as delivered. A one-time task becomes `completed`; a recurring or interval task goes back to `pending` for its next run. Delivered means the agent has the task, not that the work is finished.
+3. As soon as C4 accepts the task, the run counts as delivered. A one-time task becomes `completed`; a recurring or interval task goes back to `pending` for its next run. Accepted means C4 has stored the task for delivery: the session may not have received it yet, and the work is not finished.
 
-If C4 does not confirm receipt within 180 seconds, that run is marked failed and is not sent again. A recurring task continues with its next run; a failed one-time task stays visible and can be re-enabled with a new time.
+If C4's acceptance cannot be confirmed within 180 seconds, that run is marked failed and is not sent again. A recurring task continues with its next run; a failed one-time task stays visible and can be re-enabled with a new time.
 
 ## Where a task runs
 
@@ -77,7 +77,7 @@ node $CLI add "Backup data" --cron "0 2 * * *" --miss-threshold 86400
 ```bash
 node $CLI list        # Active tasks (completed one-time tasks are hidden)
 node $CLI next        # The 5 nearest pending tasks
-node $CLI running     # Deliveries waiting for receipt confirmation
+node $CLI running     # Deliveries waiting for C4 to accept them
 node $CLI history     # Recent delivery history (20 rows; --limit up to 1000)
 ```
 
@@ -100,7 +100,7 @@ Task IDs can be shortened to a unique prefix. For a recurring or interval task, 
 | State | Meaning |
 |---|---|
 | `pending` | Waiting for its next run |
-| `running` | Being handed to C4; lasts only until receipt is confirmed |
+| `running` | Being handed to C4; lasts only until C4 accepts it |
 | `completed` | A one-time task that was delivered |
 | `failed` | A one-time task that missed its window or whose delivery could not be confirmed |
 | `paused` | Skipped until resumed |
@@ -111,7 +111,11 @@ If a task is overdue by more than its miss threshold (300 seconds by default), f
 
 ## Time zone
 
-Times are read and shown in the instance time zone: `TZ` in `~/zylos/.env`, otherwise the `TZ` environment variable, otherwise UTC. Cron expressions are evaluated in that zone. You can change it in Dashboard settings, which offers to restart the affected services. If you edit `.env` yourself, restart the scheduler:
+Times are read and shown in the instance time zone: `TZ` in `~/zylos/.env`, otherwise the `TZ` environment variable, otherwise UTC.
+
+Each task saves the time zone in effect when it was created and uses it for all its future runs. Changing the instance time zone therefore does not move existing tasks: a cron task set for 09:00 keeps running at 09:00 in its saved zone. To move a cron task to the new zone after a change, set its schedule again with `update <task-id> --cron "<expression>"`.
+
+To change the instance time zone, open Dashboard **Settings → This machine → Instance time zone**; it offers to restart the affected services. If you edit `.env` yourself, restart the scheduler:
 
 ```bash
 pm2 restart scheduler

@@ -18,7 +18,7 @@ Slack ──────────────────┤
 ```
 
 - **One agent everywhere.** All channels reach the same agent, with one identity, one memory and one set of skills.
-- **Each conversation has its own session.** In the default multi-session mode, every DM, group, forum topic and Dashboard conversation gets its own session. Sessions run in parallel, and participants see only their own conversation. See [Sessions](/docs/architecture/sessions).
+- **Each conversation has its own session.** In the default multi-session mode, every DM, group, forum topic and Dashboard conversation gets its own session. Sessions run in parallel, each works from its own conversation's context, and replies go only to that conversation. This keeps conversations apart in everyday use; it is not an access boundary, since all sessions share one memory. In single-session mode, every channel goes to Origin. See [Sessions](/docs/architecture/sessions).
 - **Replies go back where the message came from.** A reply always uses the path of the incoming message.
 - **Everything is recorded.** The bridge stores every message in SQLite, so conversations can be searched later. See [Communication Bridge](/docs/architecture/communication-bridge).
 

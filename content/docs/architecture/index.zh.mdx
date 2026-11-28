@@ -3,35 +3,35 @@ title: 架构概览
 description: Zylos 由哪些部分组成，以及一条消息如何从聊天软件到达 Agent 再回到你手里。
 ---
 
-Zylos 在你的机器上运行一个 AI 编程 Agent（Claude Code、Codex 或 Antigravity），并在它周围配上一小组服务。思考由 Agent 完成；这些服务补上它自身缺少的能力：收发消息的通道、日程、持久记忆、出故障时自动重启的守护，以及一个让你查看和控制它的浏览器应用。
+Zylos 在你的机器上运行一个 AI 编程 Agent（Claude Code、Codex 或 Antigravity），并在它周围配上一小组服务。思考由 Agent 完成；这些服务补上它自身缺少的能力：收发消息的途径、日程、持久记忆、出故障时自动重启的守护，以及一个让你查看和控制它的浏览器应用。
 
 本页介绍这些组成部分，并跟随一条消息走完全程。本节的其他页面分别展开每个部分。
 
 ## 组成部分
 
 ```
-  Telegram     Lark     Dashboard conversations     (other channels)
+  Telegram     Lark         Dashboard 对话    （其他渠道）
       │          │               │
       └──────────┴───────┬───────┘
                          ▼
-          C4 communication bridge  ── c4.db (every message)
-                         │   one delivery lane per session group
+          C4 通信桥  ── c4.db（所有消息）
+                         │   每个会话组一条投递线路
         ┌────────────────┼─────────────────┐
         ▼                ▼                 ▼
-     Origin        Telegram group     Dashboard chat      runtime sessions in tmux
-     session          session            session          (Claude Code / Codex / Antigravity)
-        └──── shared: identity · memory · skills · instructions ────┘
+     Origin        Telegram 群       Dashboard 对话     tmux 中的运行时会话
+      会话              会话              会话          (Claude Code / Codex / Antigravity)
+        └──── 共享：身份 · 记忆 · 技能 · 常驻指令 ──────────────────┘
 
-  Scheduler ──► C4              Activity monitor ──► starts, watches, restarts
-                                                     and puts sessions to sleep
-  Dashboard (conversations, monitoring, settings)    Caddy (HTTPS, optional)
+  Scheduler ──► C4              Activity monitor ──► 启动、监控、重启会话，
+                                                     并让空闲会话休眠
+  Dashboard（对话、监控、设置）                      Caddy（HTTPS，可选）
 ```
 
 | 部分 | 作用 | 运行方式 |
 |---|---|---|
 | 运行时 Agent | AI 本身。每个会话是一个运行在独立 tmux 会话里的 Claude Code、Codex 或 Antigravity 进程。它读取消息、使用工具和技能、写入记忆并回复。 | 由活动监控器启动的 tmux 会话 |
 | [通信桥（C4）](/zh/docs/architecture/communication-bridge) | 所有消息的唯一入口。渠道把收到的消息交给 C4，C4 存储后投递给对应的会话；Agent 的回复也经 C4 发出。 | PM2 服务 `c4-dispatcher` |
-| [会话](/zh/docs/architecture/sessions) | 每个对话（私聊、群聊、论坛话题、Dashboard 对话）都有自己的会话组，因此多个对话可以并行处理，并且只对各自的参与者可见。 | 由活动监控器管理 |
+| [会话](/zh/docs/architecture/sessions) | 每个对话（私聊、群聊、论坛话题、Dashboard 对话）都有自己的会话组，因此多个对话可以并行处理。每个会话基于自己对话的上下文工作，回复也只发往本对话的地址。 | 由活动监控器管理 |
 | [调度器](/zh/docs/architecture/scheduler) | 运行一次性、周期和间隔任务：到期时把任务交给 C4，让 Agent 在你不在时也能行动。 | PM2 服务 `scheduler` |
 | 活动监控器 | 守护进程（supervisor）。在对话需要时启动会话，跟踪会话忙闲状态，崩溃后重启，让空闲会话休眠，并运行每晚的维护任务。 | PM2 服务 `activity-monitor` |
 | [记忆](/zh/docs/architecture/memory) | `~/zylos/memory/` 下的纯 Markdown 文件，所有会话共用。每晚有一个进程读取当天的对话并更新这些文件。 | 文件，加上由活动监控器启动的夜间任务 |

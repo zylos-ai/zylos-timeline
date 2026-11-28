@@ -69,7 +69,7 @@ If running sessions would be interrupted, the command stops and lists them:
 Error [CONFIRMATION_REQUIRED]: This change may interrupt origin. Rerun zylos runtime codex with --yes to confirm.
 ```
 
-Rerun with `--yes` to restart those sessions on the new runtime now. A session that is in the middle of an answer is interrupted.
+Rerun with `--yes` to confirm. Zylos then requests a restart of the affected sessions on the new runtime; a session that is in the middle of an answer is interrupted. A restart request can stay pending or fail. The command reports the outcome for each session; check `zylos status` afterwards, and a session that did not restart picks up the new runtime the next time it starts.
 
 You can save credentials in the same step:
 

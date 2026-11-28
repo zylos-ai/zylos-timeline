@@ -36,9 +36,22 @@ When Caddy is set up, `zylos init` adds a route that forwards `/dashboard/*` to 
 https://<your-domain>/dashboard/
 ```
 
-Dashboard always requires its password. Without Caddy (`--no-caddy`) there is no public route, and Dashboard is reachable only through its local port on the server. To open it from your own computer in that case, forward the port, for example with `ssh -L 3470:127.0.0.1:3470 <user>@<server>`, then visit `http://127.0.0.1:3470/`.
+Dashboard always requires its password. In the default native setup, Dashboard listens only on `127.0.0.1`. Without Caddy (`--no-caddy`) there is no public route, and Dashboard is reachable only through its local port on the server. To open it from your own computer in that case, forward the port, for example with `ssh -L 3470:127.0.0.1:3470 <user>@<server>`, then visit `http://127.0.0.1:3470/`.
 
-If you change Dashboard's port in `~/zylos/components/dashboard/config.json`, run `zylos init` again so the route follows.
+Docker is different: the container makes Dashboard listen on all its interfaces, and both `docker run -p 3470:3470` and the official `docker-compose.yml` publish the port on every interface of the host. Anyone who can reach that port gets the login page. Restrict access to that port, for example with a firewall.
+
+### Changing Dashboard's port
+
+1. Edit `port` in `~/zylos/components/dashboard/config.json` and run `pm2 restart zylos-dashboard`.
+2. Update the Caddy route by hand. The route does not follow the new port, and running `zylos init` again keeps the port already in the Caddyfile. In `~/zylos/http/Caddyfile`, find the block between `# BEGIN zylos-component:dashboard` and `# END zylos-component:dashboard`, and change the port on its `reverse_proxy 127.0.0.1:<port>` line.
+3. Validate and reload Caddy:
+
+   ```bash
+   ~/zylos/bin/caddy validate --config ~/zylos/http/Caddyfile --adapter caddyfile
+   pm2 reload caddy
+   ```
+
+4. Check that the listener and the route agree: `curl --fail --location http://127.0.0.1:<new-port>/` must succeed on the server, and `https://<your-domain>/dashboard/` must show the login page.
 
 ## HTTP or HTTPS
 

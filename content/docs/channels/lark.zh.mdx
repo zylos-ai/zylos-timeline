@@ -52,6 +52,10 @@ Lark 渠道把 Zylos 接入 **Lark 国际版**（larksuite.com）。Agent 会回
 - `im:resource`：上传、下载图片和文件
 - `contact:user.base:readonly`：读取用户基本信息
 
+私聊和 @ 机器人的群聊有这些权限就够了。
+
+**仅 smart 群需要：** 另外添加 `im:message.group_msg`，让机器人能读取所在群的全部消息，而不只是 @ 它的消息。Lark 把它列为敏感权限，所以只在打算使用 [smart 群](#群聊)时再添加。
+
 后台支持批量导入权限。
 
 ![批量导入权限](/docs/images/lark-batch-import-permissions.png)
@@ -115,7 +119,7 @@ pm2 status zylos-lark
 群模式：
 
 - `mention`：只有被 @ 时才回复
-- `smart`：接收群里的所有消息，不需要 @
+- `smart`：接收群里的所有消息，不需要 @。这需要[第三步](#第三步开通权限)中的 `im:message.group_msg` 权限；没有它，Lark 只会推送 @ 机器人的消息。
 
 ## 谁可以和机器人对话
 

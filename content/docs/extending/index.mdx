@@ -27,7 +27,7 @@ The quickest way is to describe what you want in any conversation:
 
 The agent follows its built-in `create-skill` guide: it asks for concrete examples if needed, creates the folder in `~/zylos/.claude/skills/`, writes `SKILL.md` and any scripts, and validates the result. Then use the skill on real work and ask for changes when something is missing:
 
-> The release checklist should also check that CI is green before tagging.
+> The release checklist should also check that all CI checks pass before tagging.
 
 ### Or write it yourself
 
@@ -110,9 +110,9 @@ Once installed, the code lives in `~/zylos/.claude/skills/<name>/` and its confi
 
 A channel connects to Zylos through the [communication bridge](/docs/architecture/communication-bridge):
 
-- **Incoming**: when a message arrives from the platform, the component calls C4's `c4-receive.js` with its channel name, the conversation's address and the formatted message. The template's `src/lib/c4.js` and `src/lib/format.js` do this.
-- **Outgoing**: when the agent replies, C4 runs the component's `scripts/send.js <endpoint> <message>`.
-- **Sessions**: `scripts/session-group.js` maps each address to a session group, which decides which conversations get their own [session](/docs/architecture/sessions). Without it, the whole channel shares one session group.
+- **Incoming**: when a message arrives from the platform, the component calls C4's `c4-receive.js` with its channel name, the conversation's address, the formatted message and the address's session group (`--session-group <group>`). The template's `src/lib/c4.js` and `src/lib/format.js` do this.
+- **Outgoing**: when the agent replies, C4 first runs the component's `scripts/session-group.js <endpoint>` to find the group that owns the address and refuses the send if it is not the sending session's group. It then runs `scripts/send.js <endpoint> <message>`. This argument form is the default; a component that declares stdin delivery (`c4: { delivery: stdin }` in its `SKILL.md` frontmatter) instead gets one JSON packet on standard input with the endpoint, session group and message.
+- **Sessions**: the session group decides which conversations get their own [session](/docs/architecture/sessions). Both directions must give the same group for the same address, so compute it in one place: in the template, `sessionGroupFromEndpoint()` in `src/lib/session-group.js` feeds both `--session-group` and `scripts/session-group.js`. A channel that passes no group and has no script shares one session group across the whole channel.
 
 Your channel then gets the same sessions, delivery rules, history and memory as every built-in channel.
 

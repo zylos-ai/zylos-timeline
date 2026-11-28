@@ -3,14 +3,14 @@ title: 通信桥
 description: C4：每条消息进入 Agent、每条回复发出去都要经过的唯一入口。
 ---
 
-通信桥称为 **C4**，是 Agent 与外界之间唯一的通道。每个渠道（Dashboard 对话、Telegram、Lark 以及任何已安装的渠道组件）都把收到的消息交给 C4，Agent 发出的每条回复也经 C4 送回。因为只有一个入口，所有对话都享有同样的会话机制、同样的投递规则和同样完整的记录。
+通信桥称为 **C4**，是 Agent 与外界之间唯一的通路。每个渠道（Dashboard 对话、Telegram、Lark 以及任何已安装的渠道组件）都把收到的消息交给 C4，Agent 发出的每条回复也经 C4 送回。因为只有一个入口，所有对话都享有同样的会话机制、同样的投递规则和同样完整的记录。
 
 ```
-Dashboard ──┐                                     ┌──► Origin session
-Telegram  ──┼──► c4-receive ──► c4.db ──► c4-dispatcher ──► Telegram group session
-Lark      ──┘                   (queue + record)  └──► Dashboard chat session
+Dashboard ──┐                                     ┌──► Origin 会话
+Telegram  ──┼──► c4-receive ──► c4.db ──► c4-dispatcher ──► Telegram 群的会话
+Lark      ──┘                   (队列 + 记录)     └──► Dashboard 对话的会话
                                                              │
-Channel ◄── channel's send script ◄── c4-send ◄──────────────┘  (reply via)
+渠道 ◄── 渠道的发送脚本 ◄── c4-send ◄────────────────────────┘  (reply via)
 ```
 
 C4 做四件事：
@@ -24,7 +24,7 @@ C4 做四件事：
 
 1. 渠道组件收到一条消息，调用 `c4-receive.js`，传入渠道名、对话地址（endpoint）和消息内容。
 2. C4 询问活动监控器目标运行时能否接收工作；可以的话，消息以待处理状态存入数据库。
-3. dispatcher（PM2 服务 `c4-dispatcher`）为每个会话组维护一条投递通道。需要时它会启动该组的会话，并在会话能接收输入时立即把消息输入到会话终端。
+3. dispatcher（PM2 服务 `c4-dispatcher`）为每个会话组维护一条投递线路。需要时它会启动该组的会话，并在会话能接收输入时立即把消息输入到会话终端。
 4. 每条投递的消息末尾都带有一行 `reply via`，告诉 Agent 该如何回复：
 
 ```
@@ -33,9 +33,14 @@ C4 做四件事：
 
 消息优先级从 1（紧急）到 3（普通，默认）。在队列里等待超过 30 分钟（默认值）的消息，投递时会附上一条说明，写明等了多久、何时收到，让 Agent 知道情况可能已经变化。
 
-### Agent 暂时无法接收消息时
+### Agent 暂时无法接收消息时 [#when-the-agent-cannot-take-messages]
 
-如果 AI 服务不可用（例如限流、额度用完或认证失败），C4 不会让发送者石沉大海：它把消息记录为失败，并向同一对话发送一条简短的状态回复；同一情况每 10 分钟最多提示一次。失败的消息不会自动重放，Agent 恢复后发送者可以重新发送。如果所有会话位置都被占满，消息会在队列中等待，并告知发送者正在排队（见[会话](/zh/docs/architecture/sessions#when-the-machine-is-full)）。
+如果 AI 服务不可用，C4 不会让发送者石沉大海。消息如何处理取决于原因：
+
+- **限流**（包括用量额度用完）：消息撞上限流的那个对话会收到一条简短的状态回复。消息留在队列中，等服务恢复接收工作后再投递。不要重发：重发的消息是第二份，Agent 会把同一件事做两遍。
+- **认证失败或服务故障**：C4 把消息记录为失败，并向同一对话发送一条简短的状态回复；同一情况每 10 分钟最多提示一次。失败的消息不会自动重放，Agent 恢复后请重新发送。
+
+如果所有会话位置都被占满，消息会在队列中等待，并告知发送者正在排队（见[会话](/zh/docs/architecture/sessions#when-the-machine-is-full)）。
 
 ## 发出的消息
 

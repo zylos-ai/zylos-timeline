@@ -27,7 +27,7 @@ Zylos 的服务由 PM2 管理，Agent 本身运行在 tmux 会话中。
 ```bash
 zylos status              # 会话模式、Agent 状态、PM2 服务、剩余磁盘空间
 zylos doctor              # 诊断并修复问题
-zylos doctor --check      # 只诊断，不做任何修改
+zylos doctor --check      # 诊断但不做 AI 辅助修复（仍可能修正 .env 权限）
 zylos logs [type]         # 实时查看日志：activity（默认）、scheduler、caddy 或 pm2
 zylos attach              # 进入 Agent 的 tmux 会话（按 Ctrl+B 再按 D 退出）
 zylos shell               # 在终端里和 Agent 对话
@@ -36,7 +36,7 @@ zylos restart             # 重启服务
 zylos stop                # 停止 scheduler、c4-dispatcher 和 activity-monitor
 ```
 
-`zylos status --json` 以机器可读的格式输出同样的信息。
+`zylos status --json` 以机器可读的格式输出会话和 Agent 信息，但不包含文本输出里的 PM2 服务和磁盘空间。
 
 ## Zylos 如何保持运行
 

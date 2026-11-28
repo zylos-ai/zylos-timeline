@@ -76,7 +76,7 @@ Common keys:
 |-----|--------|---------|
 | `domain` | A domain name | Server domain used by Caddy and Dashboard links. Set it with `zylos init`. |
 | `protocol` | `https`, `http` | Changing it rewrites the Caddyfile and reloads Caddy. See [HTTP Service](/docs/operations/http-service). |
-| `language` | `zh`, `en` | Language of system notifications. Also in Dashboard under **This machine → System notification language**. `unset` restores the legacy wording. |
+| `language` | `zh`, `en` | Language of system notifications. Also in Dashboard under **Settings → This machine → System notification language**. `unset` restores the legacy wording. |
 | `alert_target` | `channel:endpoint`, or `default` | Where system alerts go. While unset, alerts go to Dashboard's Origin conversation. |
 | `daily_upgrade_enabled` | `true`, `false` | Daily automatic upgrade of Claude Code at 5:00 local time. Off by default. |
 
@@ -98,7 +98,7 @@ Upgrades keep the data directory, so these settings survive component upgrades.
 
 ## Dashboard settings
 
-Dashboard listens on `127.0.0.1` port `3470` by default. Both can be changed in `~/zylos/components/dashboard/config.json` (`host`, `port`); restart with `pm2 restart zylos-dashboard`, and run `zylos init` after changing the port so the web route is rewritten.
+Dashboard listens on `127.0.0.1` port `3470` by default in a native installation. Both can be changed in `~/zylos/components/dashboard/config.json` (`host`, `port`); restart with `pm2 restart zylos-dashboard`. A port change does not reach the Caddy route, not even through `zylos init`; edit the route by hand as described in [Changing Dashboard's port](/docs/operations/http-service#changing-dashboards-port).
 
 The file holds only a hash of the Dashboard password; never edit it there. Use `zylos dashboard reset-password`. See [Dashboard](/docs/dashboard).
 
@@ -114,7 +114,7 @@ For rules that must be in force from the first moment of every session, such as 
 |-------------|---------|
 | A component's `config.json` or its `.env` value | `pm2 restart zylos-<name>` |
 | `TZ` | `pm2 restart scheduler activity-monitor c4-dispatcher` (or confirm the restart Dashboard offers) |
-| Dashboard's `config.json` | `pm2 restart zylos-dashboard` |
+| Dashboard's `config.json` | `pm2 restart zylos-dashboard`; after a port change, also edit the Caddy route and run `pm2 reload caddy` |
 | `protocol` via `zylos config set` | Nothing; Caddy is reloaded automatically |
 | `language` | Nothing; new notifications use it |
 | `ZYLOS.md` or session-start directives | Nothing; the next session picks them up |

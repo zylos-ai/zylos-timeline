@@ -27,7 +27,7 @@ The first four are the core services and should always be `online`. PM2's `pm2-l
 ```bash
 zylos status              # Session mode, agent state, PM2 services, free disk space
 zylos doctor              # Diagnose problems and repair them
-zylos doctor --check      # Diagnose only, change nothing
+zylos doctor --check      # Diagnose without AI-assisted repair (may still fix .env permissions)
 zylos logs [type]         # Follow a log: activity (default), scheduler, caddy or pm2
 zylos attach              # Attach to the agent's tmux session (Ctrl+B then D to detach)
 zylos shell               # Chat with the agent from the terminal
@@ -36,7 +36,7 @@ zylos restart             # Restart the services
 zylos stop                # Stop scheduler, c4-dispatcher and activity-monitor
 ```
 
-`zylos status --json` gives the same information in machine-readable form.
+`zylos status --json` gives the session and agent information in machine-readable form. It leaves out the PM2 services and disk space shown in the text output.
 
 ## How Zylos keeps itself running
 

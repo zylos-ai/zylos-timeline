@@ -7,9 +7,9 @@ description: 安装完成后，打开 Dashboard、和 Agent 对话、接入一�
 
 ## 1. 打开 Dashboard 并登录
 
-`zylos init` 结束时，终端会显示 Dashboard 地址和一个只显示一次的密码。
+`zylos init` 结束时，终端会显示 Dashboard 地址和一个只显示一次的密码。请照着打印出来的地址打开。
 
-- **配置了域名**（通过 `--domain` 配置了 Caddy）：打开 `https://<你的域名>/dashboard/`。
+- **配置了域名**（通过 `--domain` 配置了 Caddy）：地址是 `<你的域名>/dashboard/`，通常走 `https://`，也可能是 `http://`（例如你选择了 HTTP）。
 - **没有域名**：Dashboard 监听在 `http://127.0.0.1:3470/`，只能在这台机器本机访问。
 
 如果没保存密码，或者 init 没有显示密码（静默模式和 Docker 都不会打印），就重新生成一个：
@@ -26,7 +26,7 @@ zylos dashboard reset-password
 
 适合作为开场的消息：
 
-- 介绍一下你自己，告诉 Agent 你希望它怎样和你配合。它会记进记忆。
+- 介绍一下你自己，告诉 Agent 你希望它怎样和你配合，并让它把这些偏好写入记忆。
 - 问它在这台机器上能做什么。
 - 让它设一个小的定时任务，比如十分钟后提醒你。
 
@@ -79,7 +79,7 @@ zylos status
 | 命令 | 用途 |
 |---|---|
 | `zylos logs [activity\|scheduler\|caddy\|pm2]` | 查看服务日志 |
-| `zylos restart` | 重启核心后台服务（活动监控、调度器、消息分发）；不会重启 Dashboard、Caddy 和各通道 |
+| `zylos restart` | 重启核心后台服务（活动监控、调度器、消息分发）；不会重启 Dashboard、Caddy 和各渠道 |
 | `zylos doctor` | 诊断安装情况并尽量自动修复 |
 | `zylos list` | 列出已安装的组件 |
 
@@ -87,7 +87,7 @@ Dashboard 的 **总览** 和 **设置** 里也能看到同样的信息。
 
 ## 6. 可选设置
 
-- **通知语言。** 系统通知可以用中文或英文：`zylos config set language zh`（或 `en`），也可以在 Dashboard 的 **设置 → 本机运行** 中设置。
+- **通知语言。** 系统通知可以用中文或英文：`zylos config set language zh`（或 `en`），也可以在 Dashboard 的 **设置 → 本机运行 → 系统通知语言** 中设置。
 - **时区。** 定时任务按实例时区执行。在 Dashboard 的 **设置 → 本机运行** 中修改。
 - **运行时。** 可以随时在 Claude Code、Codex 和 Antigravity 之间切换，见 [AI 运行时](/zh/docs/getting-started/runtimes)。
 

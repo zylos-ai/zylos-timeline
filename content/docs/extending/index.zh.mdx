@@ -27,7 +27,7 @@ description: 通过创建技能给 Agent 增加新能力；需要新渠道或常
 
 Agent 会按照内置的 `create-skill` 指南操作：必要时先问几个具体例子，在 `~/zylos/.claude/skills/` 下创建文件夹，编写 `SKILL.md` 和需要的脚本，并做校验。之后在实际工作中使用这个技能，发现缺什么就让它改：
 
-> 发布清单在打 tag 之前还要确认 CI 是绿的。
+> 发布清单在打 tag 之前还要确认 CI 检查全部通过。
 
 ### 或者自己写
 
@@ -110,9 +110,9 @@ cd zylos-component-template
 
 渠道通过[通信桥](/zh/docs/architecture/communication-bridge)接入 Zylos：
 
-- **收到消息**：平台来消息时，组件调用 C4 的 `c4-receive.js`，传入渠道名、对话地址和格式化后的消息。模板中的 `src/lib/c4.js` 和 `src/lib/format.js` 已经实现了这部分。
-- **发出消息**：Agent 回复时，C4 运行组件的 `scripts/send.js <endpoint> <message>`。
-- **会话**：`scripts/session-group.js` 把每个地址映射到一个会话组，从而决定哪些对话拥有各自的[会话](/zh/docs/architecture/sessions)。没有这个脚本时，整个渠道共用一个会话组。
+- **收到消息**：平台来消息时，组件调用 C4 的 `c4-receive.js`，传入渠道名、对话地址、格式化后的消息，以及该地址所属的会话组（`--session-group <group>`）。模板中的 `src/lib/c4.js` 和 `src/lib/format.js` 已经实现了这部分。
+- **发出消息**：Agent 回复时，C4 先运行组件的 `scripts/session-group.js <endpoint>`，查出这个地址属于哪个会话组；如果不是发送方会话所在的组，就拒绝发送。检查通过后再运行 `scripts/send.js <endpoint> <message>`。这种参数形式是默认方式；如果组件在 `SKILL.md` 的 frontmatter 中声明了标准输入投递（`c4: { delivery: stdin }`），则改为从标准输入收到一个 JSON 包，里面有地址、会话组和消息内容。
+- **会话**：会话组决定哪些对话拥有各自的[会话](/zh/docs/architecture/sessions)。同一个地址在收发两个方向上必须得到同一个会话组，所以要在一处计算：模板中由 `src/lib/session-group.js` 的 `sessionGroupFromEndpoint()` 同时供 `--session-group` 和 `scripts/session-group.js` 使用。既不传会话组、也没有这个脚本的渠道，整个渠道共用一个会话组。
 
 这样你的渠道就和每个内置渠道一样，拥有同样的会话、投递规则、历史和记忆。
 

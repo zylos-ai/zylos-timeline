@@ -25,8 +25,8 @@ Agent 以安装 Zylos 的那个系统用户的权限运行。默认情况下它�
 
 - `zylos init` 会生成一个随机的 Dashboard 密码，并且**只显示一次**（静默安装和 Docker 安装不会打印，需运行 `zylos dashboard reset-password` 获取），系统只保存它的哈希值。
 - 要设置新密码，在服务器上运行 `zylos dashboard reset-password`（Docker 中为 `docker exec -it zylos zylos dashboard reset-password`）。它会显示一次新密码，并让所有已登录的浏览器和 API 会话失效。
-- Dashboard 默认只监听 `127.0.0.1:3470`。只有配置了域名时，外部才能通过 Caddy 以 `https://<your-domain>/dashboard/` 访问。详见 [HTTP 服务](/zh/docs/operations/http-service)。
-- 设置中的 **Allow remote access to conversations and terminal** 开关默认关闭。关闭时，集群中的其他 Dashboard 无法读取或发送本实例的对话，也无法使用它的终端。
+- 在默认的本机安装中，Dashboard 只监听 `127.0.0.1:3470`。只有配置了域名时，外部才能通过 Caddy 以 `https://<your-domain>/dashboard/` 访问。Docker 部署不一样：`docker run -p 3470:3470` 和官方的 `docker-compose.yml` 会把 Dashboard 端口发布到宿主机的所有网卡上，请自行限制对它的访问。详见 [HTTP 服务](/zh/docs/operations/http-service)。
+- 设置中的 **允许远端访问对话和终端** 开关默认关闭。关闭时，集群中的其他 Dashboard 无法读取或发送本实例的对话，也无法使用它的终端。
 
 不要把密码写进文件、留在 shell 历史里或发到聊天中。
 
@@ -46,11 +46,19 @@ Agent 以安装 Zylos 的那个系统用户的权限运行。默认情况下它�
 
 ## 对话之间的隐私
 
-Agent 同时身处多个对话，并让它们彼此隔离：
+Agent 同时身处多个对话。Zylos 会把这些对话分开路由，但路由不是访问隔离。
 
-- 每个私聊、群聊、话题和 Dashboard 对话都有独立的会话，参与者只能看到自己所在的对话。
-- 回复总是沿着来信的路径发回。
-- 即使是同一个人在不同渠道的对话，也彼此独立，除非本人明确要求打通。
+分开的部分：
+
+- 多组并行模式下，每个私聊、群聊、话题和 Dashboard 对话通常在各自的会话里运行，会话的工作上下文里只有它自己的对话。
+- 回复会发回来信所在的地址。
+
+不分开的部分：
+
+- 所有会话都是同一个 Agent，共用同一台机器、同样的文件和记忆。需要时，Agent 可以读取其他对话的历史。
+- 单会话模式下，所有渠道的消息都交给唯一的 Origin 会话。
+
+在路由之外，Agent 还被要求把每个对话的内容只留在该对话里；即使是同一个人在不同渠道的对话，也彼此独立，除非本人明确要求打通。这是 Agent 的行为约定，不是技术保证。不要指望靠它对能和 Agent 对话的人保密。
 
 ## 凭据
 

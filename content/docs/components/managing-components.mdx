@@ -84,7 +84,7 @@ An upgrade:
 6. Runs the component's post-upgrade hook
 7. Restarts the service, if it was running before
 
-If a step fails, the upgrade rolls back to the previous version automatically and reports what it undid.
+Problems with the web routes (step 5) or the post-upgrade hook (step 6) do not undo the upgrade: they are reported as skipped and the new version stays. Fix those steps by hand from the upgrade output. If another step fails, the upgrade rolls back to the previous version and reports each rollback action. Rollback itself can fail; if the report shows a failed action, fix it before you use the component.
 
 The data directory `~/zylos/components/<name>/` (configuration, logs, media) is separate from the code, so your settings carry over.
 

@@ -11,7 +11,7 @@ description: 一条命令安装 Zylos，确认运行正常，以及之后如何�
 - **一个 AI 运行时的账号。** 默认使用 Claude Code，搭配 [Claude](https://claude.ai) 订阅或 Anthropic API Key。也可以改用 Codex（OpenAI）或 Antigravity（Gemini API Key），见 [AI 运行时](/zh/docs/getting-started/runtimes)。
 - **一个可信的环境。** Agent 以你的用户身份运行，拥有完整权限。任何能访问这台机器或能和 Agent 对话的人，都能让它执行命令。
 
-缺什么安装脚本就补什么：curl、git、tmux（要求 3.2a 及以上）、Node.js 和 `zylos` CLI。如果没有 Node.js，脚本会通过 [nvm](https://github.com/nvm-sh/nvm) 安装 Node.js 24。Zylos 要求 Node.js 20 及以上。如果你自己管理 Node.js，请固定使用一个稳定版本：全局安装的 npm 包（包括 Zylos）是跟着安装它的那个 Node.js 版本走的，切换版本后会找不到。
+缺什么安装脚本就补什么：curl、git、tmux（要求 3.2a 及以上）、Node.js 和 `zylos` CLI。如果没有 Node.js，脚本会通过 [nvm](https://github.com/nvm-sh/nvm) 安装 Node.js 24。Zylos 要求 Node.js 20.20.0 及以上。安装脚本只会替换低于 20 的 Node.js；如果你已经装了更早的 20.x 版本，请先自行升级。如果你自己管理 Node.js，请固定使用一个稳定版本：全局安装的 npm 包（包括 Zylos）是跟着安装它的那个 Node.js 版本走的，切换版本后会找不到。
 
 ## 安装
 
@@ -30,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/in
 
 要在当前终端里直接使用 `zylos` 命令，执行安装脚本提示的 `source` 命令（例如 `source ~/.bashrc`），或者新开一个终端。
 
-`zylos init` 可以重复运行：它只补齐缺的部分，已经配置好的保持不变。
+在已经装好的机器上，`zylos init` 可以重复运行：它只补齐缺的部分，已经配置好的保持不变。如果上一次安装中途停止，init 会问你要 **继续（Continue）** 还是 **重新开始（Start fresh）**。继续会保留所有内容。重新开始会删除受管目录（技能、配置、已安装的组件及其数据），保留记忆、日志、`.env`、`CLAUDE.md` 和你的其他文件。除非你愿意丢掉组件数据，否则请选继续。
 
 下一步：[上手第一步](/zh/docs/getting-started/first-steps)。
 
@@ -48,7 +48,7 @@ zylos status
 curl --fail --location http://127.0.0.1:3470/
 ```
 
-如果看起来不对，运行 `zylos doctor`，它会诊断安装情况并尽量自动修复。`zylos doctor --check` 只诊断、不修复。
+如果看起来不对，运行 `zylos doctor`，它会诊断安装情况并尽量自动修复。`zylos doctor --check` 跳过 AI 辅助修复，但如果 `~/zylos/.env` 能被其他用户读取，仍会收紧它的权限。
 
 ## 非交互式安装
 
@@ -63,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/in
   --https
 ```
 
-没有终端时（例如 Docker 容器、CI 运行器），或者设置了 `CI=true` 或 `NONINTERACTIVE=1` 时，会自动进入非交互模式。在终端里执行 `curl | bash` 仍然是交互式的；加上 `-y` 可以跳过所有提问。
+没有终端时（例如 Docker 容器、CI 运行器），安装脚本和 `zylos init` 都不会提问。有终端时，`curl | bash` 是交互式的：加上 `-y` 可以跳过脚本的安全确认和 init 的提问。`CI=true` 和 `NONINTERACTIVE=1` 只让 `zylos init` 进入非交互模式，不会跳过脚本的安全确认，所以仍要加 `-y`。
 
 | 参数 | 含义 | 默认值 |
 |---|---|---|
@@ -98,13 +98,13 @@ curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/in
 
 优先级：命令行参数 > 环境变量 > `~/zylos/.env` 中已保存的值。例外：已经保存在 `.env` 里的 Claude 凭证不会被环境变量覆盖。运行 `zylos init --help` 查看全部选项，其中包括用于 Bearer 认证的 Claude 兼容接口的 `--auth-token`。
 
-退出码：`0` 成功；`1` 致命错误（例如 token 无效）；`2` 部分成功（例如 Caddy 下载失败，但其余都已完成）。
+直接运行 `zylos init` 时的退出码：`0` 成功；`1` 致命错误（例如 token 无效）；`2` 部分成功（例如 Caddy 下载失败，但其余都已完成）。安装脚本不会传递这个退出码：即使 init 失败，脚本也可能以 `0` 退出。在自动化流程中，请用 `--no-init` 安装，再自己运行 `zylos init`（在新的 shell 里，或先执行脚本打印的 `source` 命令）并检查它的退出码。
 
 在 CI、Kubernetes 等共享环境中运行时，请同时提供 `GITHUB_TOKEN`，让 `zylos add` 和 `zylos upgrade` 使用已认证的 GitHub API 配额。
 
 ## 手动安装
 
-如果已经装好 Node.js 20 及以上，也可以用 npm 安装某个发布版本。在 [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases) 中选择最新的、未标记为 **Pre-release** 的版本，把下面的 `vX.Y.Z` 换成它的标签：
+如果已经装好 Node.js 20.20.0 及以上，也可以用 npm 安装某个发布版本。在 [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases) 中选择最新的、未标记为 **Pre-release** 的版本，把下面的 `vX.Y.Z` 换成它的标签：
 
 ```bash
 npm install -g --install-links 'https://github.com/zylos-ai/zylos-core#vX.Y.Z'
@@ -169,4 +169,6 @@ Docker 部署则拉取新镜像并重建容器（使用 Compose 时为 `docker c
 zylos uninstall --self
 ```
 
-该命令会停止所有服务、移除 `zylos` 软件包、删除 `~/zylos/`，并清理它添加的 PATH 配置，之后询问是否同时移除 PM2、Claude CLI 和 Codex CLI。加 `--force` 跳过所有提问，只做核心部分的卸载。Node.js 和 nvm 不受影响。
+该命令会停止所有服务、移除 `zylos` 软件包，并清理它添加的 PATH 配置。它会询问是否同时移除 PM2、Claude CLI 和 Codex CLI，最后询问是否删除 `~/zylos/`。默认回答是“否”，`~/zylos/` 里的记忆、配置和工作区都会保留。Node.js 和 nvm 不受影响。
+
+`zylos uninstall --self --force` 不做任何询问，并且会**永久删除 `~/zylos/`**，包括记忆、配置和工作区，无法恢复。请先备份 `~/zylos/`，或者不加 `--force` 运行并回答“否”。

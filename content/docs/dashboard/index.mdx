@@ -7,17 +7,17 @@ Dashboard is the browser app for your Zylos agent. Use it to talk to the agent, 
 
 ## Open Dashboard
 
-Dashboard runs as the PM2 service `zylos-dashboard` and listens on port `3470` of the machine itself (`127.0.0.1`). How you reach it depends on how Zylos was installed:
+Dashboard runs as the PM2 service `zylos-dashboard` on port `3470`. In a native installation it listens only on the machine itself (`127.0.0.1`). How you reach it depends on how Zylos was installed:
 
 | Setup | Address |
 |---|---|
 | Caddy with a domain (`--domain`) | `https://<your-domain>/dashboard/` |
 | No domain, or `--no-caddy` | `http://127.0.0.1:3470/`, reachable only on that machine |
-| Docker (`-p 3470:3470`) | `http://localhost:3470/` |
+| Docker (`-p 3470:3470`) | `http://localhost:3470/`; the published port is also reachable from other computers |
 
-`zylos init` prints the right address at the end. To reach Dashboard from other computers, set up a domain with Caddy; see [HTTP service](/docs/operations/http-service).
+`zylos init` prints the right address at the end; use that one (it can be `http://`). To reach Dashboard from other computers, set up a domain with Caddy; see [HTTP service](/docs/operations/http-service).
 
-To change the port or bind address, edit `port` and `host` in `~/zylos/components/dashboard/config.json` and run `pm2 restart zylos-dashboard`. After changing the port, run `zylos init` again so that the Caddy route follows.
+To change the port or bind address, edit `port` and `host` in `~/zylos/components/dashboard/config.json` and run `pm2 restart zylos-dashboard`. The Caddy route keeps the old port, even if you run `zylos init` again; update it by hand as described in [Changing Dashboard's port](/docs/operations/http-service#changing-dashboards-port).
 
 ## Sign in
 
@@ -93,4 +93,4 @@ zylos session-mode switch single   # or: multi
 zylos session-mode status
 ```
 
-A switch keeps Origin running. Other sessions stop once their in-flight deliveries settle, even if they are still working, so an answer in progress can be cut off. Queued messages are kept: they are gathered into the handoff of the session that takes over (Origin in single mode) rather than delivered one by one. To start a new installation directly in single mode, install with `--session-mode single`.
+A switch keeps Origin running. Other sessions stop once their in-flight deliveries settle, even if they are still working, so an answer in progress can be cut off. Delivery pauses during the switch. Queued messages are kept and delivered afterwards under the new mode (in single mode, all go to Origin). One exception: when switching to single, queued internal messages between the agent's own sessions that are addressed to a session other than Origin are discarded. To start a new installation directly in single mode, install with `--session-mode single`.

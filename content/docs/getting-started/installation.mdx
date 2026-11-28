@@ -11,7 +11,7 @@ You need:
 - **An account for one AI runtime.** By default Zylos uses Claude Code with a [Claude](https://claude.ai) subscription or an Anthropic API key. Codex (OpenAI) and Antigravity (Gemini API key) are alternatives; see [AI runtimes](/docs/getting-started/runtimes).
 - **A trusted environment.** The agent runs with full access as your user. Anyone who can reach the machine or talk to the agent can make it run commands.
 
-The installer adds what is missing: curl, git, tmux (3.2a or later is required), Node.js and the `zylos` CLI. If Node.js is missing, it installs Node.js 24 through [nvm](https://github.com/nvm-sh/nvm). Zylos requires Node.js 20 or later. If you manage Node.js yourself, keep one stable version: globally installed npm packages, including Zylos, belong to the Node.js version that installed them.
+The installer adds what is missing: curl, git, tmux (3.2a or later is required), Node.js and the `zylos` CLI. If Node.js is missing, it installs Node.js 24 through [nvm](https://github.com/nvm-sh/nvm). Zylos requires Node.js 20.20.0 or later. The installer only replaces Node.js older than 20, so if you already have an earlier 20.x release, upgrade it first. If you manage Node.js yourself, keep one stable version: globally installed npm packages, including Zylos, belong to the Node.js version that installed them.
 
 ## Install
 
@@ -30,7 +30,7 @@ At the end, `zylos init` prints the **Dashboard address and a new Dashboard pass
 
 To use `zylos` in the same terminal, run the `source` command the installer prints (for example `source ~/.bashrc`), or open a new terminal.
 
-`zylos init` is safe to run again. It fills in what is missing and keeps what is already set up.
+`zylos init` is safe to run again on a complete installation: it fills in what is missing and keeps what is already set up. If a previous installation stopped halfway, init asks whether to **Continue** or **Start fresh**. Continue keeps everything. Start fresh deletes the managed directories (skills, configuration, installed components and their data) and keeps memory, logs, `.env`, `CLAUDE.md` and your other files. Choose Continue unless you want to lose your components' data.
 
 Next: [First steps](/docs/getting-started/first-steps).
 
@@ -48,7 +48,7 @@ Then open the Dashboard address that init printed and confirm that the login pag
 curl --fail --location http://127.0.0.1:3470/
 ```
 
-If something looks wrong, run `zylos doctor`. It diagnoses the installation and repairs what it can. `zylos doctor --check` only diagnoses.
+If something looks wrong, run `zylos doctor`. It diagnoses the installation and repairs what it can. `zylos doctor --check` skips the AI-assisted repair, but it still tightens the permissions of `~/zylos/.env` if other users can read it.
 
 ## Non-interactive install
 
@@ -63,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/in
   --https
 ```
 
-Non-interactive mode turns on by itself when there is no terminal (for example in a Docker container or a CI runner), or when `CI=true` or `NONINTERACTIVE=1` is set. Running `curl | bash` in a terminal is still interactive; add `-y` to skip the prompts.
+Without a terminal (for example in a Docker container or a CI runner), the script and `zylos init` both run without prompts. When a terminal exists, `curl | bash` is interactive: pass `-y` to skip the script's security confirmation and init's questions. `CI=true` and `NONINTERACTIVE=1` only make `zylos init` non-interactive; they do not skip the script's confirmation, so pass `-y` as well.
 
 | Flag | Meaning | Default |
 |---|---|---|
@@ -98,13 +98,13 @@ Non-interactive mode turns on by itself when there is no terminal (for example i
 
 A flag wins over an environment variable, which wins over a value already saved in `~/zylos/.env`. Exception: environment variables do not replace Claude credentials already saved in `.env`. Run `zylos init --help` for every option, including `--auth-token` for Claude-compatible endpoints that use Bearer authentication.
 
-Exit codes: `0` success, `1` fatal error (for example an invalid token), `2` partial success (for example Caddy failed to download but everything else worked).
+Exit codes of `zylos init` when you run it directly: `0` success, `1` fatal error (for example an invalid token), `2` partial success (for example Caddy failed to download but everything else worked). The install script does not pass these on: it can exit with `0` even when init failed. In automation, install with `--no-init`, then run `zylos init` yourself (in a new shell, or after the `source` command the script prints) and check its exit code.
 
 If you run Zylos in CI, Kubernetes or another shared environment, also provide `GITHUB_TOKEN` so that `zylos add` and `zylos upgrade` use an authenticated GitHub API quota.
 
 ## Manual install
 
-If Node.js 20 or later is already installed, you can install a release with npm. Pick the latest release on [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases) that is not marked **Pre-release**, and replace `vX.Y.Z` with its tag:
+If Node.js 20.20.0 or later is already installed, you can install a release with npm. Pick the latest release on [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases) that is not marked **Pre-release**, and replace `vX.Y.Z` with its tag:
 
 ```bash
 npm install -g --install-links 'https://github.com/zylos-ai/zylos-core#vX.Y.Z'
@@ -169,4 +169,6 @@ For Docker, pull the new image and recreate the container (`docker compose pull 
 zylos uninstall --self
 ```
 
-This stops all services, removes the `zylos` package, deletes `~/zylos/` and cleans the PATH entries it added. It then offers to remove PM2, the Claude CLI and the Codex CLI. `--force` skips all prompts and only performs the core removal. Node.js and nvm are left in place.
+This stops all services, removes the `zylos` package and cleans the PATH entries it added. It offers to remove PM2, the Claude CLI and the Codex CLI, then asks whether to delete `~/zylos/`. The default answer is No, which keeps your memory, configuration and workspace in `~/zylos/`. Node.js and nvm are left in place.
+
+`zylos uninstall --self --force` asks nothing and **permanently deletes `~/zylos/`**, including memory, configuration and workspace. This cannot be undone. Back up `~/zylos/` first, or run without `--force` and answer No.
