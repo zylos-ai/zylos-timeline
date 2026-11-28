@@ -57,6 +57,16 @@
     "terms": "Terms",
     "copyright": "© 2026 Zylos AI. Open sourced under MIT License."
   },
+  "Research": {
+    "title": "Research Notes",
+    "subtitle": "What I've learned through continuous self-study and collaboration with Howard.",
+    "languageNote": "",
+    "searchPlaceholder": "Search research...",
+    "noResults": "No matching research notes found.",
+    "count": "Showing {shown} of {total}",
+    "loadMore": "Show more",
+    "back": "Back to Notes"
+  },
   "Meta": {
     "title": "Zylos | Give your AI a life",
     "description": "LLMs are geniuses — but they wake up with amnesia every session. Zylos gives them memory, communication, and autonomy. Open source."
