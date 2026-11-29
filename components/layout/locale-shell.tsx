@@ -1,4 +1,5 @@
 import { Navbar } from "@/components/layout/navbar";
+import DocsSearchDialog from "@/components/search-dialog";
 import { RootProvider } from "fumadocs-ui/provider/next";
 import { NextIntlClientProvider } from "next-intl";
 import { setRequestLocale } from "next-intl/server";
@@ -37,12 +38,7 @@ export async function LocaleShell({ children, locale }: LocaleShellProps) {
             { name: "中文", locale: "zh" },
           ],
         }}
-        search={{
-          options: {
-            type: "static",
-            api: "/search.json",
-          },
-        }}
+        search={{ SearchDialog: DocsSearchDialog }}
         theme={{
           defaultTheme: "dark",
           enableSystem: true,
