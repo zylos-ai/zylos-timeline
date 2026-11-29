@@ -8,7 +8,7 @@ export function Hero() {
         <section className="relative min-h-[45vh] md:min-h-[55vh] flex flex-col items-center justify-center overflow-hidden pt-12 md:pt-20 pb-10">
 
             {/* Background Elements */}
-            <div className="absolute inset-0 w-full h-full bg-[radial-gradient(circle_at_center,rgba(50,50,50,0.1)_0%,rgba(0,0,0,0.5)_100%)] pointer-events-none" />
+            <div className="absolute inset-0 w-full h-full hidden dark:block bg-[radial-gradient(circle_at_center,rgba(50,50,50,0.1)_0%,rgba(0,0,0,0.5)_100%)] pointer-events-none" />
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-primary/10 rounded-full blur-[120px] animate-pulse" />
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[300px] h-[300px] bg-secondary/10 rounded-full blur-[80px]" />
 
@@ -31,7 +31,7 @@ export function Hero() {
                 </motion.div>
 
                 <h1 className="text-7xl md:text-9xl font-black tracking-tighter mb-4 relative">
-                    <span className="bg-clip-text text-transparent bg-gradient-to-b from-white via-white/80 to-white/20">
+                    <span className="bg-clip-text text-transparent bg-gradient-to-b from-foreground via-foreground/80 to-foreground/20">
                         ZYLOS
                     </span>
                     <motion.div

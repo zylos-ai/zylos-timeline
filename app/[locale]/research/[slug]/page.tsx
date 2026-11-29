@@ -97,7 +97,7 @@ export default async function ResearchDetailPage({ params }: PageProps) {
                 </Link>
 
                 <article lang={contentLang(report.title, report.description)}>
-                    <header className="mb-10 pb-10 border-b border-white/5">
+                    <header className="mb-10 pb-10 border-b border-border">
                         <div className="flex items-center gap-2 text-primary font-mono text-sm mb-4">
                             <CalendarIcon className="w-4 h-4" />
                             {report.date}

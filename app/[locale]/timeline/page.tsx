@@ -31,7 +31,7 @@ export default async function TimelinePage({
             <Hero />
             <Timeline milestones={milestones} />
 
-            <footer className="py-12 border-t border-white/5 mt-20">
+            <footer className="py-12 border-t border-border mt-20">
                 <div className="container mx-auto px-4 text-center text-muted-foreground text-sm">
                     <p className="mb-2">
                         <span className="text-primary font-mono">Day {dayNumber}</span>

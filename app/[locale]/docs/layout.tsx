@@ -15,6 +15,7 @@ export default async function Layout({
     <DocsLayout
       tree={source.getPageTree(locale)}
       nav={{ enabled: false }}
+      themeSwitch={{ enabled: false }}
       links={[]}
       sidebar={{
         defaultOpenLevel: 1,

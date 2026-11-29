@@ -1,6 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "fumadocs-ui/css/ocean.css";
+@import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
 @plugin "@tailwindcss/typography";
 
@@ -10,8 +10,15 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, Menlo, Consolas, monospace;
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-ok: var(--ok);
+  --color-term: var(--term-bg);
+  --color-term-foreground: var(--term-fg);
+  --shadow-card: var(--shadow-card);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -50,98 +57,138 @@
   --radius-4xl: calc(var(--radius) + 16px);
 }
 
-/* ── Site tokens: Light mode ── */
+/* ── Site tokens ──
+   Zylos Dashboard / App colour system (zylos-core skills/dashboard/public/themes
+   light.css and dark.css). Light is the default; dark comes from the theme toggle. */
 :root {
-  --radius: 0.625rem;
+  --radius: 0.75rem;
 
-  --background: hsl(220, 50%, 98%);
-  --foreground: hsl(220, 30%, 10%);
+  --background: #f7faf9;
+  --foreground: #101827;
 
-  --card: hsl(220, 50%, 98%);
-  --card-foreground: hsl(220, 30%, 10%);
+  --card: #ffffff;
+  --card-foreground: #101827;
 
-  --popover: hsl(0, 0%, 100%);
-  --popover-foreground: hsl(220, 30%, 10%);
+  --popover: #ffffff;
+  --popover-foreground: #101827;
 
-  --primary: hsl(210, 80%, 20%);
-  --primary-foreground: hsl(0, 0%, 98%);
+  --primary: #0d9488;
+  --primary-hover: #0f766e;
+  --primary-soft: #ccfbf1;
+  --primary-foreground: #ffffff;
 
-  --secondary: hsl(220, 90%, 96%);
-  --secondary-foreground: hsl(220, 30%, 10%);
+  --secondary: #f1f5f9;
+  --secondary-foreground: #101827;
 
-  --muted: hsl(220, 50%, 96%);
-  --muted-foreground: hsl(220, 10%, 45%);
+  --muted: #f1f5f9;
+  --muted-foreground: #526170;
+  --subtle-foreground: #64717d;
 
-  --accent: hsl(220, 50%, 94%);
-  --accent-foreground: hsl(220, 30%, 10%);
+  --accent: #f1f5f9;
+  --accent-foreground: #101827;
 
-  --destructive: hsl(0, 72%, 51%);
-  --destructive-foreground: hsl(0, 0%, 98%);
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
 
-  --border: hsl(220, 50%, 90%);
-  --input: hsl(220, 50%, 90%);
-  --ring: hsl(220, 100%, 64%);
+  --border: rgba(15, 118, 110, 0.16);
+  --input: rgba(15, 118, 110, 0.22);
+  --ring: rgba(14, 165, 163, 0.45);
+  --ok: #16a34a;
 
-  --chart-1: hsl(210, 80%, 40%);
-  --chart-2: hsl(280, 60%, 50%);
-  --chart-3: hsl(250, 60%, 50%);
-  --chart-4: hsl(180, 60%, 40%);
-  --chart-5: hsl(140, 50%, 40%);
+  --term-bg: #15202b;
+  --term-fg: #e6edf3;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.06);
 
-  --sidebar: hsl(220, 50%, 97%);
-  --sidebar-foreground: hsl(220, 30%, 10%);
-  --sidebar-primary: hsl(210, 80%, 20%);
-  --sidebar-primary-foreground: hsl(0, 0%, 98%);
-  --sidebar-accent: hsl(220, 50%, 94%);
-  --sidebar-accent-foreground: hsl(220, 30%, 10%);
-  --sidebar-border: hsl(220, 50%, 90%);
-  --sidebar-ring: hsl(220, 100%, 64%);
+  --chart-1: #0d9488;
+  --chart-2: #6366f1;
+  --chart-3: #2563eb;
+  --chart-4: #a16207;
+  --chart-5: #059669;
+
+  --sidebar: #f1f5f9;
+  --sidebar-foreground: #101827;
+  --sidebar-primary: #0d9488;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: #101827;
+  --sidebar-border: rgba(15, 118, 110, 0.16);
+  --sidebar-ring: rgba(14, 165, 163, 0.45);
 }
 
-/* ── Site tokens: Dark mode ── */
 .dark {
-  --background: hsl(220, 60%, 8%);
-  --foreground: hsl(220, 40%, 96%);
+  color-scheme: dark;
 
-  --card: hsla(220, 56%, 15%, 0.4);
-  --card-foreground: hsl(220, 40%, 96%);
+  --background: #11171d;
+  --foreground: #e6edf3;
 
-  --popover: hsl(220, 50%, 10%);
-  --popover-foreground: hsl(220, 40%, 96%);
+  --card: #19222b;
+  --card-foreground: #e6edf3;
 
-  --primary: hsl(205, 100%, 85%);
-  --primary-foreground: hsl(0, 0%, 9%);
+  --popover: #202c37;
+  --popover-foreground: #e6edf3;
 
-  --secondary: hsl(220, 50%, 20%);
-  --secondary-foreground: hsl(220, 80%, 90%);
+  --primary: #43c7b5;
+  --primary-hover: #6cddcd;
+  --primary-soft: #173e3b;
+  --primary-foreground: #0b1f1c;
 
-  --muted: hsl(220, 50%, 10%);
-  --muted-foreground: hsl(220, 20%, 72%);
+  --secondary: #15202b;
+  --secondary-foreground: #e6edf3;
 
-  --accent: hsl(220, 40%, 20%);
-  --accent-foreground: hsl(220, 80%, 90%);
+  --muted: #15202b;
+  --muted-foreground: #b1bfcc;
+  --subtle-foreground: #93a4b5;
 
-  --destructive: hsl(0, 62%, 55%);
-  --destructive-foreground: hsl(0, 0%, 98%);
+  --accent: #202c37;
+  --accent-foreground: #e6edf3;
 
-  --border: hsla(220, 50%, 50%, 0.2);
-  --input: hsla(220, 50%, 50%, 0.25);
-  --ring: hsl(205, 100%, 85%);
+  --destructive: #f77c87;
+  --destructive-foreground: #11171d;
 
-  --chart-1: hsl(205, 100%, 85%);
-  --chart-2: hsl(280, 60%, 70%);
-  --chart-3: hsl(250, 60%, 70%);
-  --chart-4: hsl(180, 60%, 65%);
-  --chart-5: hsl(140, 50%, 65%);
+  --border: #334656;
+  --input: #3d5366;
+  --ring: #43c7b5;
+  --ok: #50c996;
 
-  --sidebar: hsl(220, 50%, 10%);
-  --sidebar-foreground: hsl(220, 40%, 96%);
-  --sidebar-primary: hsl(205, 100%, 85%);
-  --sidebar-primary-foreground: hsl(0, 0%, 9%);
-  --sidebar-accent: hsl(220, 40%, 20%);
-  --sidebar-accent-foreground: hsl(220, 80%, 90%);
-  --sidebar-border: hsla(220, 50%, 50%, 0.2);
-  --sidebar-ring: hsl(205, 100%, 85%);
+  --term-bg: #15202b;
+  --term-fg: #e6edf3;
+  --shadow-card: 0 10px 26px #0003;
+
+  --chart-1: #43c7b5;
+  --chart-2: #b0a5ff;
+  --chart-3: #70a9ff;
+  --chart-4: #e9ba62;
+  --chart-5: #50c996;
+
+  --sidebar: #15202b;
+  --sidebar-foreground: #e6edf3;
+  --sidebar-primary: #43c7b5;
+  --sidebar-primary-foreground: #0b1f1c;
+  --sidebar-accent: #19222b;
+  --sidebar-accent-foreground: #e6edf3;
+  --sidebar-border: #334656;
+  --sidebar-ring: #43c7b5;
+}
+
+/* Docs (fumadocs) use the same colours as the rest of the site. */
+:root,
+.dark {
+  --color-fd-background: var(--background);
+  --color-fd-foreground: var(--foreground);
+  --color-fd-muted: var(--muted);
+  --color-fd-muted-foreground: var(--muted-foreground);
+  --color-fd-popover: var(--popover);
+  --color-fd-popover-foreground: var(--popover-foreground);
+  --color-fd-card: var(--card);
+  --color-fd-card-foreground: var(--card-foreground);
+  --color-fd-border: var(--border);
+  --color-fd-primary: var(--primary);
+  --color-fd-primary-foreground: var(--primary-foreground);
+  --color-fd-secondary: var(--secondary);
+  --color-fd-secondary-foreground: var(--secondary-foreground);
+  --color-fd-accent: var(--accent);
+  --color-fd-accent-foreground: var(--accent-foreground);
+  --color-fd-ring: var(--ring);
 }
 
 @layer base {
@@ -155,36 +202,33 @@
   }
 }
 
-/* Ocean gradient — dark mode only */
-.dark body {
-  background-image: linear-gradient(rgba(5, 105, 255, 0.15), transparent 20rem, transparent);
-  background-repeat: no-repeat;
-}
 
-/* Offset docs layout below the fixed site navbar.
-   Navbar height: py-5 (1.25rem×2) + 2.5rem logo = 5rem (unscrolled). */
+/* Offset docs layout below the fixed site navbar (h-16 = 4rem). */
 [id="nd-docs-layout"] {
-  --fd-banner-height: 5rem;
-  margin-top: 5rem;
+  --fd-banner-height: 4rem;
+  margin-top: 4rem;
 }
 
-/* ── Prose (typography plugin): Dark mode ── */
+/* ── Prose (typography plugin) ── */
+.prose {
+  --tw-prose-links: var(--primary-hover);
+}
 .dark .prose {
-  --tw-prose-body: hsl(220, 30%, 88%);
-  --tw-prose-headings: hsl(220, 30%, 97%);
-  --tw-prose-links: hsl(205, 100%, 80%);
-  --tw-prose-bold: hsl(220, 30%, 97%);
-  --tw-prose-counters: hsl(220, 20%, 65%);
-  --tw-prose-bullets: hsl(220, 20%, 55%);
-  --tw-prose-hr: hsl(220, 30%, 20%);
-  --tw-prose-quotes: hsl(220, 30%, 85%);
-  --tw-prose-quote-borders: hsl(220, 30%, 25%);
-  --tw-prose-captions: hsl(220, 20%, 65%);
-  --tw-prose-code: hsl(205, 80%, 85%);
-  --tw-prose-pre-code: hsl(220, 30%, 90%);
-  --tw-prose-pre-bg: hsl(220, 50%, 10%);
-  --tw-prose-th-borders: hsl(220, 30%, 25%);
-  --tw-prose-td-borders: hsl(220, 30%, 18%);
+  --tw-prose-body: #c9d4de;
+  --tw-prose-headings: #e6edf3;
+  --tw-prose-links: #43c7b5;
+  --tw-prose-bold: #e6edf3;
+  --tw-prose-counters: #93a4b5;
+  --tw-prose-bullets: #64717d;
+  --tw-prose-hr: #334656;
+  --tw-prose-quotes: #b1bfcc;
+  --tw-prose-quote-borders: #334656;
+  --tw-prose-captions: #93a4b5;
+  --tw-prose-code: #e6edf3;
+  --tw-prose-pre-code: #e6edf3;
+  --tw-prose-pre-bg: #15202b;
+  --tw-prose-th-borders: #334656;
+  --tw-prose-td-borders: #283745;
 }
 
 /* Remove backtick pseudo-elements from inline code (added by @tailwindcss/typography) */

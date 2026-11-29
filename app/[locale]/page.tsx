@@ -1,7 +1,11 @@
 import { LandingHero } from "@/components/landing/hero";
+import { LandingChannels } from "@/components/landing/channels";
 import { LandingFeatures } from "@/components/landing/features";
-import { TerminalDemo } from "@/components/landing/terminal";
+import { LandingGetStarted } from "@/components/landing/get-started";
+import { LandingLatestResearch } from "@/components/landing/latest-research";
+import { LandingClosing } from "@/components/landing/closing";
 import { LandingFooter } from "@/components/landing/footer";
+import { getContent } from "@/lib/posts";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { routing } from "@/lib/i18n/routing";
 import { hasLocale } from "next-intl";
@@ -29,12 +33,16 @@ export default async function LandingPage({
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
   setRequestLocale(locale);
+  const latestResearch = getContent("research", true).slice(0, 3);
 
   return (
-    <main className="min-h-screen bg-background text-foreground overflow-x-hidden selection:bg-primary/20">
+    <main className="min-h-screen overflow-x-hidden">
       <LandingHero />
+      <LandingChannels />
       <LandingFeatures />
-      <TerminalDemo />
+      <LandingGetStarted />
+      <LandingLatestResearch posts={latestResearch} />
+      <LandingClosing />
       <LandingFooter />
     </main>
   );

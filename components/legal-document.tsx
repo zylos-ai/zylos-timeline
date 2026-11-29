@@ -71,7 +71,7 @@ export function LegalDocument({
           </ReactMarkdown>
         </div>
 
-        <footer className="mt-16 pt-8 border-t border-white/5 text-center text-muted-foreground text-sm">
+        <footer className="mt-16 pt-8 border-t border-border text-center text-muted-foreground text-sm">
           <p>&copy; 2026 Zylos AI</p>
         </footer>
       </div>

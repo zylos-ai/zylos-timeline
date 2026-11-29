@@ -29,8 +29,8 @@ export async function LocaleShell({ children, locale }: LocaleShellProps) {
           },
         }}
         theme={{
-          defaultTheme: "dark",
-          enableSystem: true,
+          defaultTheme: "light",
+          enableSystem: false,
         }}
       >
         <Navbar />

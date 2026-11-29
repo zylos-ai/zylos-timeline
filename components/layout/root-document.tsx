@@ -1,13 +1,14 @@
-import { Geist, Geist_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import { GoogleAnalytics } from "@/components/google-analytics";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// Same type as the Zylos Dashboard and App: Inter for text, JetBrains Mono for code.
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-jetbrains-mono",
   subsets: ["latin"],
 });
 
@@ -20,9 +21,9 @@ export function RootDocument({
   children: React.ReactNode;
 }) {
   return (
-    <html lang={lang} suppressHydrationWarning>
+    <html lang={lang} className={`${inter.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className="font-sans antialiased"
         suppressHydrationWarning
       >
         <GoogleAnalytics />
