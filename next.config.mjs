@@ -9,6 +9,10 @@ const config = {
   images: {
     unoptimized: true,
   },
+  experimental: {
+    // Required for app/global-not-found.tsx (no single root layout).
+    globalNotFound: true,
+  },
 };
 
 const withMDX = createMDX();

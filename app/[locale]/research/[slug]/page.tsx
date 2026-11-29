@@ -7,8 +7,9 @@ import { Link } from "@/lib/i18n/navigation";
 import { ArrowLeft, CalendarIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { Metadata } from "next";
+import { contentLang } from "@/lib/content-lang";
 
-import { setRequestLocale } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { hasLocale } from "next-intl";
 import { routing } from "@/lib/i18n/routing";
 
@@ -83,6 +84,7 @@ export default async function ResearchDetailPage({ params }: PageProps) {
     if (!report) {
         notFound();
     }
+    const t = await getTranslations("Research");
 
     return (
         <main className="min-h-screen bg-background text-foreground overflow-x-hidden selection:bg-primary/20 p-8 pt-20">
@@ -90,11 +92,11 @@ export default async function ResearchDetailPage({ params }: PageProps) {
                 <Link href="/research">
                     <Button variant="ghost" className="pl-0 gap-2 hover:bg-transparent hover:text-primary transition-colors text-muted-foreground mb-8">
                         <ArrowLeft className="w-4 h-4" />
-                        Back to Notes
+                        {t("back")}
                     </Button>
                 </Link>
 
-                <article>
+                <article lang={contentLang(report.title, report.description)}>
                     <header className="mb-10 pb-10 border-b border-white/5">
                         <div className="flex items-center gap-2 text-primary font-mono text-sm mb-4">
                             <CalendarIcon className="w-4 h-4" />
