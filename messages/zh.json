@@ -45,7 +45,7 @@
     "subheading": "一个永不下线的 AI：记得住、能并行、会自我照料。",
     "oneConsciousness": {
       "title": "一个人格，多路对话",
-      "description": "每个私聊、群聊、话题和 Dashboard 对话都有自己的 session，并行推进，共享同一个身份、记忆和技能。"
+      "description": "在多 session 模式下，每个私聊、群聊、话题和 Dashboard 对话都有自己的 session，并行推进，共享同一个身份、记忆和技能。"
     },
     "contextGuaranteed": {
       "title": "上下文，接得上",
