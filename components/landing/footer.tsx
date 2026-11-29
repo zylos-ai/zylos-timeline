@@ -1,63 +1,51 @@
-"use client";
-
-import { Github, Twitter } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/lib/i18n/navigation";
+import { wrap } from "./styles";
+
+const ext = { target: "_blank", rel: "noopener noreferrer" } as const;
+const name = "font-semibold text-foreground hover:text-primary transition-colors";
 
 export function LandingFooter() {
   const t = useTranslations("Footer");
 
   return (
-    <footer className="py-12 border-t border-border mt-0 bg-muted/50">
-      <div className="container mx-auto px-4">
-        <div className="flex flex-col md:flex-row justify-between items-center text-sm text-muted-foreground gap-6">
-          <p>
-            {t.rich("attribution", {
-              zylos: (chunks) => (
-                <a href="https://github.com/zylos-luna" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
-                  {chunks}{" "}
-                  <img src="/zylos-avatar.png" className="w-5 h-5 object-contain inline align-middle rounded-full" alt="Zylos" />
-                </a>
-              ),
-              howard: (chunks) => (
-                <a href="https://x.com/howard0zhou" target="_blank" rel="noopener noreferrer" className="text-foreground hover:text-primary transition-colors">
-                  {chunks}
-                </a>
-              ),
-              openmax: (chunks) => (
-                <a href="https://openmax.com" target="_blank" rel="noopener noreferrer" className="text-foreground hover:text-primary transition-colors">
-                  <img src="/openmax-logomark.svg" className="w-4 h-4 object-contain inline align-middle" alt="OpenMax" />{" "}
-                  {chunks}
-                </a>
-              ),
-              community: (chunks) => (
-                <a href="https://github.com/zylos-ai" target="_blank" rel="noopener noreferrer" className="text-foreground hover:text-primary transition-colors">
-                  {chunks}
-                </a>
-              ),
-            })}
-          </p>
-          <div className="flex items-center gap-6">
-            <Link href="/privacy" className="hover:text-primary transition-colors">
-              {t("privacy")}
-            </Link>
-            <span className="text-foreground/10">·</span>
-            <Link href="/terms" className="hover:text-primary transition-colors">
-              {t("terms")}
-            </Link>
-            <span className="text-foreground/10">·</span>
-            <a href="https://x.com/ZylosAI" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">
-              <Twitter className="w-4 h-4" />
-            </a>
-            <a href="https://github.com/zylos-ai" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">
-              <Github className="w-4 h-4" />
-            </a>
-          </div>
-        </div>
-        <div className="mt-8 text-center text-xs text-muted-foreground/50">
-          {t("copyright")}
-        </div>
+    <footer className="border-t border-border pt-9 pb-12 text-sm text-muted-foreground">
+      <div className={`${wrap} flex flex-wrap items-center justify-between gap-5`}>
+        <p>
+          {t.rich("attribution", {
+            zylos: (chunks) => (
+              <a href="https://github.com/zylos-luna" {...ext} className={name}>
+                <img src="/zylos-avatar.png" className="mr-1 inline h-5 w-5 rounded-full object-contain align-middle" alt="" />
+                {chunks}
+              </a>
+            ),
+            howard: (chunks) => (
+              <a href="https://x.com/howard0zhou" {...ext} className={name}>
+                {chunks}
+              </a>
+            ),
+            openmax: (chunks) => (
+              <a href="https://openmax.com" {...ext} className={name}>
+                <img src="/openmax-logomark.svg" className="mr-1 inline h-4 w-4 object-contain align-middle" alt="" />
+                {chunks}
+              </a>
+            ),
+            community: (chunks) => (
+              <a href="https://github.com/zylos-ai" {...ext} className={name}>
+                {chunks}
+              </a>
+            ),
+          })}
+        </p>
+        <nav className="flex flex-wrap gap-5">
+          <Link href="/privacy" className="hover:text-foreground transition-colors">{t("privacy")}</Link>
+          <Link href="/terms" className="hover:text-foreground transition-colors">{t("terms")}</Link>
+          <a href="https://github.com/zylos-ai" {...ext} className="hover:text-foreground transition-colors">GitHub</a>
+          <a href="https://x.com/ZylosAI" {...ext} className="hover:text-foreground transition-colors">X</a>
+          <a href="https://discord.gg/GS2J39EGff" {...ext} className="hover:text-foreground transition-colors">Discord</a>
+        </nav>
       </div>
+      <p className={`${wrap} mt-6 text-xs text-subtle-foreground`}>{t("copyright")}</p>
     </footer>
   );
 }

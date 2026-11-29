@@ -23,7 +23,7 @@ export function Timeline({ milestones }: TimelineProps) {
         <div ref={containerRef} className="relative w-full max-w-4xl mx-auto pb-12 md:pb-20 pt-2 md:pt-10 px-4 md:px-0">
 
             {/* Vertical Line Container */}
-            <div className="absolute left-4 md:left-1/2 transform -translate-x-1/2 top-0 bottom-0 w-0.5 bg-white/5 h-full rounded-full overflow-hidden">
+            <div className="absolute left-4 md:left-1/2 transform -translate-x-1/2 top-0 bottom-0 w-0.5 bg-border h-full rounded-full overflow-hidden">
                 {/* Animated Fill Line */}
                 <motion.div
                     style={{ height, background: "linear-gradient(180deg, var(--primary) 0%, var(--secondary) 100%)" }}

@@ -77,8 +77,8 @@ export function TimelineItem({ milestone, index }: TimelineItemProps) {
                     layout
                     onClick={handleToggle}
                     className={cn(
-                        "relative cursor-pointer overflow-hidden rounded-xl border border-white/5 bg-white/5 backdrop-blur-md hover:bg-white/10 hover:border-primary/50 transition-colors duration-300 p-6 w-full shadow-lg",
-                        isExpanded ? "ring-1 ring-primary/50 bg-white/10" : ""
+                        "relative cursor-pointer overflow-hidden rounded-xl border border-border bg-card backdrop-blur-md hover:bg-accent hover:border-primary/50 transition-colors duration-300 p-6 w-full shadow-lg",
+                        isExpanded ? "ring-1 ring-primary/50 bg-accent" : ""
                     )}
                     whileHover={{ scale: 1.02 }}
                     transition={{ type: "spring", stiffness: 300, damping: 20 }}
@@ -99,9 +99,9 @@ export function TimelineItem({ milestone, index }: TimelineItemProps) {
                                     animate={{ opacity: 1, height: "auto" }}
                                     exit={{ opacity: 0, height: 0 }}
                                     transition={{ duration: 0.3 }}
-                                    className="mt-4 pt-4 border-t border-white/10 text-sm text-foreground/80 leading-relaxed"
+                                    className="mt-4 pt-4 border-t border-border text-sm text-foreground/80 leading-relaxed"
                                 >
-                                    <div className="prose prose-invert prose-sm max-w-none prose-p:text-foreground/80 prose-headings:text-foreground/90 prose-a:text-primary prose-a:underline hover:prose-a:text-primary/80 prose-code:text-primary/90 prose-pre:bg-black/50 prose-pre:border prose-pre:border-white/10 prose-table:border-collapse prose-th:border prose-th:border-white/10 prose-th:bg-white/5 prose-th:px-3 prose-th:py-2 prose-td:border prose-td:border-white/10 prose-td:px-3 prose-td:py-2">
+                                    <div className="site-prose dark:site-prose-invert site-prose-sm max-w-none site-prose-p:text-foreground/80 site-prose-headings:text-foreground/90 site-prose-a:text-primary site-prose-a:underline hover:site-prose-a:text-primary/80 site-prose-code:text-primary/90 site-prose-pre:bg-black/50 site-prose-pre:border site-prose-pre:border-white/10 site-prose-table:border-collapse site-prose-th:border site-prose-th:border-white/10 site-prose-th:bg-white/5 site-prose-th:px-3 site-prose-th:py-2 site-prose-td:border site-prose-td:border-white/10 site-prose-td:px-3 site-prose-td:py-2">
                                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
                                             {milestone.longDescription || ''}
                                         </ReactMarkdown>

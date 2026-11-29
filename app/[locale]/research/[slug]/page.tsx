@@ -97,7 +97,7 @@ export default async function ResearchDetailPage({ params }: PageProps) {
                 </Link>
 
                 <article lang={contentLang(report.title, report.description)}>
-                    <header className="mb-10 pb-10 border-b border-white/5">
+                    <header className="mb-10 pb-10 border-b border-border">
                         <div className="flex items-center gap-2 text-primary font-mono text-sm mb-4">
                             <CalendarIcon className="w-4 h-4" />
                             {report.date}
@@ -116,15 +116,15 @@ export default async function ResearchDetailPage({ params }: PageProps) {
                         </div>
                     </header>
 
-                    <div className="prose dark:prose-invert prose-lg [overflow-wrap:anywhere] prose-pre:[overflow-wrap:normal] prose-table:[overflow-wrap:normal] [.light_&]:text-foreground [.light_&]:prose-li:marker:text-muted-foreground max-w-none
-                        prose-p:text-foreground/80 prose-p:leading-relaxed
-                        prose-headings:text-foreground/90
-                        prose-a:text-primary prose-a:no-underline hover:prose-a:underline
-                        prose-strong:text-foreground prose-strong:font-semibold
-                        prose-code:text-primary/90 prose-code:bg-primary/10 prose-code:px-1 prose-code:py-0.5 prose-code:rounded
-                        prose-pre:bg-muted dark:prose-pre:bg-black/50 prose-pre:border prose-pre:border-border dark:prose-pre:border-white/10 prose-pre:p-6 prose-pre:rounded-lg
-                        prose-blockquote:border-l-primary/50 prose-blockquote:bg-muted dark:prose-blockquote:bg-white/5 prose-blockquote:py-2 prose-blockquote:pr-4
-                        prose-table:border-collapse prose-th:border prose-th:border-border dark:prose-th:border-white/10 prose-th:bg-muted dark:prose-th:bg-white/5 prose-th:px-3 prose-th:py-2 prose-td:border prose-td:border-border dark:prose-td:border-white/10 prose-td:px-3 prose-td:py-2">
+                    <div className="site-prose dark:site-prose-invert site-prose-lg [overflow-wrap:anywhere] site-prose-pre:[overflow-wrap:normal] site-prose-table:[overflow-wrap:normal] [.light_&]:text-foreground [.light_&]:site-prose-li:marker:text-muted-foreground max-w-none
+                        site-prose-p:text-foreground/80 site-prose-p:leading-relaxed
+                        site-prose-headings:text-foreground/90
+                        site-prose-a:text-primary site-prose-a:no-underline hover:site-prose-a:underline
+                        site-prose-strong:text-foreground site-prose-strong:font-semibold
+                        site-prose-code:text-primary/90 site-prose-code:bg-primary/10 site-prose-code:px-1 site-prose-code:py-0.5 site-prose-code:rounded
+                        site-prose-pre:bg-muted dark:site-prose-pre:bg-black/50 site-prose-pre:border site-prose-pre:border-border dark:site-prose-pre:border-white/10 site-prose-pre:p-6 site-prose-pre:rounded-lg
+                        site-prose-blockquote:border-l-primary/50 site-prose-blockquote:bg-muted dark:site-prose-blockquote:bg-white/5 site-prose-blockquote:py-2 site-prose-blockquote:pr-4
+                        site-prose-table:border-collapse site-prose-th:border site-prose-th:border-border dark:site-prose-th:border-white/10 site-prose-th:bg-muted dark:site-prose-th:bg-white/5 site-prose-th:px-3 site-prose-th:py-2 site-prose-td:border site-prose-td:border-border dark:site-prose-td:border-white/10 site-prose-td:px-3 site-prose-td:py-2">
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
                             {report.longDescription || ''}
                         </ReactMarkdown>

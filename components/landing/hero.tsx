@@ -1,145 +1,104 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { ArrowRight, Terminal, Copy, Check } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ArrowRight, Copy, Check, Github } from "lucide-react";
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/lib/i18n/navigation";
+import { btnPrimary, btnSecondary, wrap } from "./styles";
+
+const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/install.sh | bash";
 
 export function LandingHero() {
     const t = useTranslations("Hero");
+    const locale = useLocale() === "zh" ? "zh" : "en";
     const [copied, setCopied] = useState(false);
-    const command = "curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/install.sh | bash";
 
     const handleCopy = () => {
-        navigator.clipboard.writeText(command);
+        navigator.clipboard.writeText(INSTALL_COMMAND);
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
     };
 
     return (
-        <section className="relative min-h-[90vh] flex flex-col justify-center overflow-hidden pt-32 pb-20">
+        <header className="pt-[128px] pb-10 text-center md:pt-[156px] md:pb-14">
+            <div className={wrap}>
+                <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-[13px] text-muted-foreground">
+                    <span className="h-[7px] w-[7px] rounded-full bg-ok" />
+                    {t("badge")}
+                </span>
 
-            {/* Background Effects */}
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(56,189,248,0.05)_0%,rgba(0,0,0,0)_50%)] pointer-events-none" />
-            <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-foreground/10 to-transparent" />
+                <h1 className="mt-[22px] mb-5 text-[40px] font-bold leading-[1.04] tracking-[-0.035em] sm:text-[56px] md:text-[76px]">
+                    {t("title")}{" "}
+                    <span className="inline-block whitespace-nowrap text-primary">{t("titleHighlight")}</span>
+                </h1>
 
-            <div className="container mx-auto px-4 grid lg:grid-cols-2 gap-16 items-center relative z-10">
+                <p className="mx-auto max-w-[680px] text-[17px] leading-relaxed text-muted-foreground md:text-[19px]">
+                    {t.rich("description", {
+                        highlight: (chunks) => <b className="font-semibold text-foreground">{chunks}</b>,
+                    })}
+                </p>
 
-                {/* Left Column: Content */}
-                <motion.div
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.6 }}
-                    className="text-center lg:text-left min-w-0"
-                >
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-mono mb-6 uppercase tracking-wider">
-                        <span className="relative flex h-2 w-2">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-primary"></span>
-                        </span>
-                        {t("badge")}
-                    </div>
+                <div className="mx-auto mt-9 flex max-w-[640px] items-center gap-2 rounded-xl border border-border bg-card py-1.5 pr-1.5 pl-4 text-left shadow-card">
+                    <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm text-foreground [scrollbar-width:none]">
+                        <span className="mr-2.5 text-subtle-foreground select-none">$</span>
+                        {INSTALL_COMMAND}
+                    </code>
+                    <button
+                        type="button"
+                        onClick={handleCopy}
+                        aria-label={copied ? t("copied") : t("copy")}
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-transparent text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+                    >
+                        {copied ? <Check className="h-[18px] w-[18px] text-ok" /> : <Copy className="h-[18px] w-[18px]" />}
+                    </button>
+                </div>
 
-                    <h1 className="text-5xl md:text-7xl lg:text-8xl font-black tracking-tighter mb-6 leading-[1] text-foreground">
-                        {t("title")} <br />
-                        <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary via-cyan-400 to-blue-500">{t("titleHighlight")}</span>
-                    </h1>
+                <div className="mt-5 flex flex-wrap justify-center gap-3">
+                    <Link href="/docs/getting-started/installation" className={btnPrimary}>
+                        {t("quickStart")}
+                        <ArrowRight />
+                    </Link>
+                    <a href="https://github.com/zylos-ai/zylos-core" target="_blank" rel="noopener noreferrer" className={btnSecondary}>
+                        <Github />
+                        {t("github")}
+                    </a>
+                </div>
 
-                    <p className="text-xl text-muted-foreground mb-6 max-w-xl mx-auto lg:mx-0 leading-relaxed font-light">
-                        {t.rich("description", {
-                            highlight: (chunks) => <span className="text-foreground font-medium">{chunks}</span>,
-                        })}
-                    </p>
+                <p className="mt-7 text-sm text-subtle-foreground">{t("runtimes")}</p>
 
-                    <p className="text-sm text-muted-foreground/70 mb-10 max-w-xl mx-auto lg:mx-0 font-mono">
-                        {t.rich("compatibility", {
-                            link: (chunks) => (
-                                <a href="https://github.com/openclaw/openclaw" className="text-primary/80 hover:text-primary transition-colors" target="_blank" rel="noopener noreferrer">{chunks}</a>
-                            ),
-                        })}
-                    </p>
-
-                    <div className="flex flex-col items-center lg:items-start gap-4">
-                        <div className="relative group w-full max-w-xl">
-                            <div className="absolute -inset-0.5 bg-gradient-to-r from-primary to-blue-600 rounded-lg blur opacity-30 group-hover:opacity-75 transition duration-200"></div>
-                            <div className="relative flex items-center bg-background rounded-lg border border-border p-1 pr-2">
-                                <div className="flex items-start px-4 py-3 font-mono text-sm text-foreground/80 flex-1 min-w-0 overflow-x-auto">
-                                    <span className="mr-3 text-muted-foreground shrink-0">$</span>
-                                    <span className="max-sm:whitespace-nowrap sm:break-all">{command}</span>
-                                </div>
-                                <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground shrink-0"
-                                    onClick={handleCopy}
-                                >
-                                    {copied ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
-                                </Button>
-                            </div>
-                        </div>
-
-                        <Link href="/research">
-                            <Button variant="ghost" className="gap-2 h-12 px-6 group text-muted-foreground hover:text-foreground">
-                                {t("seeResearch")}
-                                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                            </Button>
-                        </Link>
-                    </div>
-                </motion.div>
-
-                {/* Right Column: Dynamic Visual */}
-                <motion.div
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.8, delay: 0.2 }}
-                    className="relative h-[400px] lg:h-[600px] w-full flex items-center justify-center max-sm:scale-75"
-                >
-                    {/* Central Core */}
-                    <div className="relative z-20 w-32 h-32 lg:w-40 lg:h-40 bg-secondary backdrop-blur-xl border border-primary/30 rounded-full flex flex-col items-center justify-center shadow-[0_0_80px_rgba(var(--primary),0.3)] ring-1 ring-foreground/10">
-                        <div className="absolute inset-0 rounded-full border border-primary/20 animate-pulse" />
-                        <Terminal className="w-12 h-12 text-primary mb-2" />
-                        <span className="text-[10px] font-mono text-primary/80 tracking-widest">CORE</span>
-                    </div>
-
-                    {/* Orbiting Satellites */}
-                    {[
-                        { label: "Telegram", x: 0, y: -180, delay: 0 },
-                        { label: "Lark", x: 160, y: 100, delay: 1 },
-                        { label: "Web", x: -160, y: 100, delay: 2 },
-                    ].map((node, i) => (
-                        <motion.div
-                            key={node.label}
-                            className="absolute z-10"
-                            initial={{ x: node.x, y: node.y }}
-                            animate={{
-                                y: [node.y - 10, node.y + 10, node.y - 10],
-                            }}
-                            transition={{
-                                duration: 4,
-                                repeat: Infinity,
-                                ease: "easeInOut",
-                                delay: node.delay
-                            }}
-                        >
-                            <div className="flex flex-col items-center gap-2">
-                                <div className="w-20 h-20 bg-secondary/80 backdrop-blur-md border border-border rounded-2xl flex items-center justify-center shadow-lg hover:border-primary/50 transition-colors group cursor-default">
-                                    <span className="text-xs font-mono text-muted-foreground group-hover:text-primary transition-colors">{node.label}</span>
-                                </div>
-                                <div className="w-px h-10 bg-gradient-to-b from-foreground/10 to-transparent" />
-                            </div>
-
-                            {/* Connection Line to Center (Visual only, tricky with SVG, skipping for now to rely on proximity) */}
-                        </motion.div>
-                    ))}
-
-                    {/* Background Rings */}
-                    <div className="absolute inset-center border border-foreground/5 rounded-full w-[300px] h-[300px] opacity-20" />
-                    <div className="absolute inset-center border border-foreground/5 rounded-full w-[500px] h-[500px] opacity-10 dashed" />
-
-                </motion.div>
+                <DashboardShot locale={locale} label={t("shotLabel")} />
             </div>
-        </section>
+        </header>
+    );
+}
+
+// Real Dashboard screenshots, taken on a clean demo instance. One per language and theme.
+function DashboardShot({ locale, label }: { locale: "en" | "zh"; label: string }) {
+    return (
+        <figure className="mx-auto mt-6 max-w-[1040px] overflow-hidden rounded-2xl border border-border bg-card text-left shadow-card md:mt-10">
+            <div className="flex h-10 items-center gap-2 border-b border-border bg-muted px-3.5" aria-hidden="true">
+                <i className="h-2.5 w-2.5 rounded-full bg-border" />
+                <i className="h-2.5 w-2.5 rounded-full bg-border" />
+                <i className="h-2.5 w-2.5 rounded-full bg-border" />
+                <span className="ml-3 rounded-md border border-border bg-card px-2.5 py-0.5 font-mono text-xs text-subtle-foreground">
+                    your-server/dashboard
+                </span>
+            </div>
+            <img
+                src={`/home/dashboard-${locale}-light.webp`}
+                alt={label}
+                width={2560}
+                height={1600}
+                className="block h-auto w-full dark:hidden"
+            />
+            <img
+                src={`/home/dashboard-${locale}-dark.webp`}
+                alt={label}
+                width={2560}
+                height={1600}
+                loading="lazy"
+                className="hidden h-auto w-full dark:block"
+            />
+        </figure>
     );
 }

@@ -21,7 +21,7 @@ export default async function ResearchPage({
             <div className="max-w-6xl mx-auto">
                 <header className="mb-12 flex flex-col md:flex-row md:items-center justify-between gap-6">
                     <div>
-                        <h1 className="text-4xl md:text-5xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-white/60">
+                        <h1 className="text-4xl md:text-5xl font-bold text-foreground">
                             {t("title")}
                         </h1>
                         <p className="text-muted-foreground mt-2 max-w-2xl">

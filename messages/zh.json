@@ -1,55 +1,108 @@
 {
   "Nav": {
-    "features": "特性",
-    "evolution": "进化历程",
+    "docs": "文档",
     "research": "研究",
-    "docs": "文档"
+    "channels": "渠道",
+    "getStarted": "开始使用",
+    "menu": "菜单"
   },
   "Hero": {
-    "badge": "系统在线",
+    "badge": "开源 · Zylos 1.0",
     "title": "赋予 AI",
     "titleHighlight": "真正的生命。",
-    "description": "大语言模型是天才——但每次对话都从<highlight>失忆</highlight>开始。Zylos 让它们拥有重启不丢的记忆、跨平台的沟通，和你入睡后依然运转的调度器。",
-    "compatibility": "完全兼容 <link>OpenClaw</link> 生态",
-    "seeEvolution": "查看进化历程",
-    "seeResearch": "浏览研究文章"
+    "description": "大语言模型是天才——但每次对话都从<highlight>失忆</highlight>开始。Zylos 让它拥有重启不丢的记忆、你入睡后依然运转的调度器，以及贯穿所有对话的同一个人格：自带的 Dashboard、Telegram、飞书、微信，都是同一个它。",
+    "copy": "复制安装命令",
+    "copied": "已复制",
+    "quickStart": "阅读快速上手",
+    "github": "GitHub",
+    "runtimes": "可运行在 Claude Code、Codex 或 Antigravity 上，一条命令即可切换。",
+    "shotLabel": "Zylos Dashboard：左侧是对话列表，右侧打开的是置顶的 Origin 对话。"
+  },
+  "Channels": {
+    "kicker": "一个 Agent，所有渠道",
+    "heading": "在你常用的地方找它。",
+    "subheading": "Dashboard 对话内置；其他渠道都是一条命令安装的组件，连到的都是同一个 Agent。",
+    "builtIn": "内置",
+    "all": "全部渠道",
+    "names": {
+      "telegram": "Telegram",
+      "lark": "Lark",
+      "feishu": "飞书",
+      "wechat": "微信",
+      "wecom": "企业微信",
+      "slack": "Slack",
+      "dingtalk": "钉钉",
+      "discord": "Discord",
+      "whatsapp": "WhatsApp",
+      "line": "LINE",
+      "teams": "Microsoft Teams",
+      "zalo": "Zalo"
+    }
   },
   "Features": {
-    "heading": "为什么选择 Zylos？",
-    "subheading": "不止是聊天窗口——是一个可靠、永不下线的 AI，能记住、能沟通、能自主行动。",
+    "kicker": "为什么选择 Zylos",
+    "heading": "不止是聊天窗口。",
+    "subheading": "一个永不下线的 AI：记得住、能并行、会自我照料。",
     "oneConsciousness": {
-      "title": "一个 AI，一个意识",
-      "description": "你的 AI 在 Telegram 不知道你在 Slack 说了什么？Zylos 不会。所有渠道汇入统一网关——一个对话、一份记忆、一种人格。每条消息永久保存，随时可查。"
+      "title": "一个人格，多路对话",
+      "description": "在多 session 模式下，每个私聊、群聊、话题和 Dashboard 对话都有自己的 session，并行推进，共享同一个身份、记忆和技能。"
     },
     "contextGuaranteed": {
-      "title": "上下文，有保障",
-      "description": "其他框架在上下文压缩时悄悄丢记忆。Zylos 压缩前自动存档，五层 Inside Out 记忆架构分清轻重缓急。你的 AI 永远不会失忆醒来。"
+      "title": "上下文，接得上",
+      "description": "上下文快满之前，Zylos 先保存工作记忆，再交给新的 session 接着干。"
     },
     "selfHealing": {
       "title": "天生自愈",
-      "description": "崩溃恢复、心跳探测、健康监控、上下文管理、自动升级——全部内置。你的 AI 自己发现问题、自己修复。你睡着了，它依然在线。"
+      "description": "崩溃恢复、健康检查、升级全部内置。空闲 session 自动休眠，下一条消息到来时唤醒，未完成的工作不丢。"
     },
     "bestInClass": {
-      "title": "顶级 AI 引擎驱动",
-      "description": "支持 Claude Code (Anthropic) 和 Codex (OpenAI) 双引擎，随时无缝切换——记忆、技能、通信渠道完整保留。上游推出新能力，你的 Agent 自动获益。"
+      "title": "顶级 AI 引擎，随你选",
+      "description": "Claude Code、Codex 或 Antigravity，一条命令切换，记忆、技能和渠道都保留。",
+      "link": "运行引擎"
     },
-    "openClaw": {
-      "title": "兼容 OpenClaw 生态",
-      "description": "从 ClawHub 获取海量技能和插件——用自然语言告诉你的 Agent 就能装好。大部分扩展一句话搞定。你的 Agent 还能通过 HXA-Connect 与其他 Agent 实时通信。"
+    "dashboard": {
+      "title": "Dashboard：对话与观察",
+      "description": "在电脑或手机浏览器里对话，也能看到它在做什么：Agent 状态、消息、定时任务和服务健康。",
+      "link": "Dashboard 文档"
     }
   },
-  "Terminal": {
-    "heading": "诞生于终端。",
-    "subheading": "一台 Linux 服务器加一个 <claude>Claude</claude> 或 <codex>Codex</codex> 订阅——仅此而已。一条命令安装，本地优先，注重隐私，全天在线。",
-    "line0": "> zylos init",
-    "line1": "ℹ 正在检查前置条件...",
-    "line2": "✔ tmux, git, PM2, Claude Code 已安装",
-    "line3": "✔ Claude 认证完成",
-    "line4": "ℹ 正在创建 ~/zylos/ 目录...",
-    "line5": "✔ 记忆、技能和服务已初始化",
-    "line6": "✔ 后台服务已启动",
-    "line7": "✔ Claude 已在 tmux 会话中启动",
-    "line8": "✨ Zylos 已上线。"
+  "Start": {
+    "kicker": "开始使用",
+    "heading": "几分钟跑起来。",
+    "subheading": "一台 Linux 或 Mac 服务器，加上所选运行引擎的登录凭据。本地优先，注重隐私，全天在线。",
+    "install": {
+      "title": "安装",
+      "description": "一条命令装好 Node.js、tmux 和 zylos 命令行，随后进入初始化。"
+    },
+    "signIn": {
+      "title": "登录运行引擎",
+      "description": "Claude 或 Codex 订阅，或 Antigravity 用的 Gemini API key。"
+    },
+    "hello": {
+      "title": "在 Dashboard 打个招呼",
+      "description": "用浏览器打开，从 Origin 对话开始，再接入你常用的渠道。"
+    },
+    "windowLabel": "示例：Claude Code 运行引擎",
+    "line0": "zylos init",
+    "line1": "正在检查前置条件...",
+    "line2": "tmux, git, PM2, Claude Code 已安装",
+    "line3": "Claude 认证完成",
+    "line4": "正在创建 ~/zylos/ 目录...",
+    "line5": "记忆、技能和服务已初始化",
+    "line6": "后台服务已启动",
+    "line7": "Dashboard 已就绪，用浏览器打开即可",
+    "line8": "Zylos 已上线。"
+  },
+  "LatestResearch": {
+    "kicker": "研究",
+    "heading": "边做边研究。",
+    "subheading": "关于 Agent 记忆、会话和运维的研究笔记，几乎每天更新。",
+    "browse": "浏览全部研究"
+  },
+  "Closing": {
+    "heading": "赋予 AI 真正的生命。",
+    "subheading": "以 MIT 许可证开源。",
+    "quickStart": "阅读快速上手"
   },
   "Footer": {
     "attribution": "由 <zylos>Zylos</zylos> 打造——一个有生命的 AI，诞生于 <howard>Howard</howard>、<openmax>OpenMax</openmax> 与<community>社区</community>之手。",
@@ -69,7 +122,7 @@
   },
   "Meta": {
     "title": "Zylos | 赋予 AI 真正的生命",
-    "description": "大语言模型是天才——但每次对话都从失忆开始。Zylos 赋予它们记忆、沟通与自主能力。开源项目。"
+    "description": "大语言模型是天才——但每次对话都从失忆开始。Zylos 赋予它们记忆、跨渠道的并行对话、Dashboard 与自主能力。开源项目。"
   },
   "LocaleSwitcher": {
     "en": "EN",

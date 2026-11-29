@@ -41,7 +41,7 @@ export function ResearchList({ reports }: ResearchListProps) {
     return (
         <div className="space-y-6">
             {/* Search Section */}
-            <div className="pb-6 border-b border-white/5">
+            <div className="pb-6 border-b border-border">
                 <div className="relative w-full md:w-96">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
@@ -51,7 +51,7 @@ export function ResearchList({ reports }: ResearchListProps) {
                             setSearchQuery(e.target.value);
                             setVisibleCount(PAGE_SIZE);
                         }}
-                        className="pl-9 bg-white/5 border-white/10 text-foreground placeholder:text-muted-foreground/50 focus:border-primary/50"
+                        className="pl-9 bg-card border-border text-foreground placeholder:text-muted-foreground/50 focus:border-primary/50"
                     />
                 </div>
             </div>
@@ -70,7 +70,7 @@ export function ResearchList({ reports }: ResearchListProps) {
                             transition={{ duration: 0.2, delay: (index % PAGE_SIZE) * 0.02 }}
                         >
                             <Link href={`/research/${report.slug}`}>
-                                <div className="group flex flex-col md:flex-row md:items-center gap-4 p-4 rounded-xl hover:bg-white/5 border border-transparent hover:border-white/5 transition-all cursor-pointer">
+                                <div className="group flex flex-col md:flex-row md:items-center gap-4 p-4 rounded-xl hover:bg-card border border-transparent hover:border-border transition-all cursor-pointer">
                                     {/* Date & Icon */}
                                     <div className="flex items-center gap-3 w-32 shrink-0">
                                         <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary shrink-0">
@@ -112,7 +112,7 @@ export function ResearchList({ reports }: ResearchListProps) {
                                 focusIndex.current = shownReports.length;
                                 setVisibleCount((n) => n + PAGE_SIZE);
                             }}
-                            className="px-4 py-2 rounded-lg border border-white/10 bg-white/5 text-sm text-foreground hover:border-primary/50 hover:text-primary transition-colors"
+                            className="px-4 py-2 rounded-lg border border-border bg-card text-sm text-foreground hover:border-primary/50 hover:text-primary transition-colors"
                         >
                             {t("loadMore")}
                         </button>
