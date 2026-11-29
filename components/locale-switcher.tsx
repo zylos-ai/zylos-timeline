@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { Link, usePathname } from "@/lib/i18n/navigation";
+import { getPathname, usePathname } from "@/lib/i18n/navigation";
 import { routing } from "@/lib/i18n/routing";
 
 export function LocaleSwitcher() {
@@ -26,16 +26,18 @@ export function LocaleSwitcher() {
           );
         }
 
+        // The static export has no middleware, so link straight to the target
+        // locale's canonical URL (English unprefixed) instead of next-intl's
+        // <Link locale>, which forces an /en/ prefix for the default locale.
         return (
-          <Link
+          <a
             key={l}
-            href={pathname}
-            locale={l}
+            href={getPathname({ href: pathname, locale: l })}
             aria-label={`Switch to ${l === "en" ? "English" : "Chinese"}`}
             className="px-2 py-1 rounded transition-colors text-muted-foreground hover:text-foreground"
           >
             {t(l)}
-          </Link>
+          </a>
         );
       })}
     </div>
