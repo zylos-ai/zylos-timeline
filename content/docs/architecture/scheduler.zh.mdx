@@ -1,139 +1,139 @@
 ---
 title: 调度器
-description: C5 任务调度系统，让 Zylos 能够按计划自主行动。
+description: Zylos 如何在指定时间、按 cron 表达式或按固定间隔运行任务，让 Agent 在你不在时也能行动。
 ---
 
-调度器（C5）通过在特定时间或间隔分发任务，让 Zylos 能够自主工作。不再只是被动响应，Zylos 可以安排后续跟进、定期检查和延迟工作——在恰当的时刻"唤醒自己"。
+调度器让 Agent 不必等你开口就能行动：30 分钟后的提醒、每天早上的报告、每两小时一次的检查、CI 应该跑完时的跟进。它作为 PM2 服务 `scheduler` 运行，任务到期时经[通信桥](/zh/docs/architecture/communication-bridge)交给 Agent。
+
+## 如何创建任务
+
+通常在任意对话里直接说就行：
+
+> 明天早上 9 点提醒我发发票。
+>
+> 每个工作日 8:30，把未处理的 Pull Request 汇总发给我。
+
+Agent 会用调度器 CLI 创建任务，并告诉你安排了什么。你可以在 Dashboard 中查看、暂停和删除任务，也可以让 Agent 修改。Agent 也会给自己安排任务，例如会话休眠前，为仍在等待的工作设一个唤醒任务（见[会话](/zh/docs/architecture/sessions)）。
 
 ## 工作原理
 
-```
-Scheduler (PM2 service)
-    │
-    ├── 每秒检查到期任务
-    ├── 验证 Claude 是否存活且健康
-    └── 通过 C4 控制队列分发
-            │
-            └── C4 在 Claude 空闲时投递
-```
+1. 调度器每 5 秒检查一次是否有到期的待执行任务。
+2. 把到期任务作为调度消息交给 C4。由 C4 决定何时投递：交给哪个会话、运行时是否健康、是否要等空闲、以什么顺序。
+3. C4 一受理，这次运行就算已投递：一次性任务变为 `completed`，周期和间隔任务回到 `pending` 等待下一次。“受理”指 C4 已把任务存下、等待投递，会话不一定已经收到，工作更没有完成。
 
-1. 调度器作为 PM2 服务运行，持续检查到期任务
-2. 任务到期时，通过活动监控器状态文件验证 Claude 是否存活
-3. 通过 C4 控制队列分发任务
-4. C4 处理投递时机——如有需要，等待 Claude 空闲
-5. Claude 处理任务并标记为完成
+如果 180 秒内无法确认 C4 已受理，这次运行会被标记为失败，且不会重发。周期任务继续下一次运行；失败的一次性任务会保留在列表中，可以设定新时间重新启用。
+
+## 任务在哪里运行
+
+| 任务创建方式 | 运行位置 |
+|---|---|
+| 指定了回复目标（渠道和地址） | 拥有该地址的会话组，结果也发到那里 |
+| 在某个对话中创建，未指定回复目标 | 该对话的会话组 |
+| 在 Origin 中创建，或既无回复目标也无会话组 | Origin |
+
+所以你在某个 Telegram 群里要的提醒，会在这个群的会话中触发；如果会话正在休眠，会先被唤醒。
 
 ## 任务类型
 
-| 类型 | 说明 | 示例 |
-|------|-------------|---------|
-| **单次** | 在指定时间执行一次 | "下午 3 点提醒我检查部署情况" |
-| **Cron** | 按 cron 计划运行 | "每天早上 9 点发送日报" |
-| **间隔** | 每隔 N 秒/分钟运行 | "每 30 分钟检查一次服务器状态" |
+| 类型 | 时间参数 | 示例 |
+|---|---|---|
+| 一次性，延时执行 | `--in` | `--in "30 minutes"` |
+| 一次性，定时执行 | `--at` | `--at "tomorrow 9am"` |
+| 周期（cron） | `--cron` | `--cron "0 9 * * *"` |
+| 间隔 | `--every` | `--every "2 hours"` |
 
-## CLI 参考
+时长支持英文自然语言（`"1 hour 30 minutes"`）、简写（`30m`、`2h`、`1d`）或秒数。
 
-所有命令通过调度器 CLI 执行：
+## 命令参考
+
+Agent 使用这个 CLI，你也可以直接用。
 
 ```bash
 CLI=~/zylos/.claude/skills/scheduler/scripts/cli.js
 ```
 
-### 添加任务
+### 添加
 
 ```bash
-# 在指定时间执行一次性任务
-node $CLI add "Check deployment status" --at "2026-03-15 14:00"
-
-# 使用 cron 表达式的定期任务（每天早上 9 点）
-node $CLI add "Send morning briefing" --cron "0 9 * * *"
-
-# 间隔任务（每 30 分钟）
-node $CLI add "Check server health" --every 1800
-
-# 带优先级的任务
-node $CLI add "Urgent check" --at "now + 5min" --priority 1
+node $CLI add "Check emails" --in "30 minutes" --priority 2
+node $CLI add "Send report" --at "tomorrow 9am"
+node $CLI add "Health check" --cron "0 9 * * *"
+node $CLI add "Check updates" --every "2 hours"
+node $CLI add "Daily report" --at "9am" --reply-channel telegram --reply-endpoint "<chat-id>"
+node $CLI add "Backup data" --cron "0 2 * * *" --miss-threshold 86400
 ```
 
-### 查询任务
+| 参数 | 含义 | 默认值 |
+|---|---|---|
+| `--priority <1-3>` | 1 紧急，2 高，3 普通 | `3` |
+| `--name "<name>"` | 显示名称 | 任务内容的开头 |
+| `--reply-channel`、`--reply-endpoint` | 任务在哪里运行、结果发到哪里；两者要么都给，要么都不给 | 无 |
+| `--block-queue-until-idle` | 等会话空闲再投递，并在本次执行结束前挡住后续投递。用于维护类任务，不要用于通知 | 关闭 |
+| `--miss-threshold <seconds>` | 超过这个时长仍未执行就跳过本次 | `300` |
+| `--json` | 以 JSON 输出结果。需要确认命令是否成功时使用 | 关闭 |
+
+### 查询
 
 ```bash
-# 列出所有活跃任务
-node $CLI list
-
-# 显示下一个到期任务
-node $CLI next
-
-# 显示当前正在运行的任务
-node $CLI running
-
-# 显示任务历史
-node $CLI history
+node $CLI list        # 活跃任务（已完成的一次性任务不显示）
+node $CLI next        # 最近的 5 个待执行任务
+node $CLI running     # 正在等待 C4 受理的投递
+node $CLI history     # 最近的投递历史（默认 20 条；--limit 最多 1000）
 ```
 
-### 管理任务生命周期
+### 修改
 
 ```bash
-# 将任务标记为已完成
-node $CLI done <task-id>
-
-# 暂停定期任务
+node $CLI update <task-id> --cron "0 10 * * *"     # 新的计划
+node $CLI update <task-id> --prompt "New text"     # 新的任务内容
+node $CLI update <task-id> --in "30 minutes"       # 重新启用失败或已完成的一次性任务
+node $CLI update <task-id> --clear-reply           # 去掉回复目标
 node $CLI pause <task-id>
-
-# 恢复已暂停的任务
 node $CLI resume <task-id>
-
-# 彻底删除任务
-node $CLI remove <task-id>
-
-# 更新任务
-node $CLI update <task-id> --prompt "新的任务描述"
+node $CLI remove <task-id>                         # 删除任务及其历史
 ```
+
+任务 ID 可以只写唯一的前缀。对周期和间隔任务，`update --at` 或 `--in` 只改下一次运行时间，原有计划不变。任务正在投递时，修改时间会被拒绝，稍后重试即可。`done` 只为兼容旧提示词而保留，不做任何事：投递完成即自动结束本次运行。
+
+## 任务状态
+
+| 状态 | 含义 |
+|---|---|
+| `pending` | 等待下一次运行 |
+| `running` | 正在交给 C4，C4 受理后即结束 |
+| `completed` | 已投递的一次性任务 |
+| `failed` | 错过执行窗口或无法确认投递的一次性任务 |
+| `paused` | 已暂停，恢复前跳过 |
+
+## 错过的运行
+
+如果任务超过其错过阈值（默认 300 秒）仍未执行，例如机器当时关机，这次运行会被跳过：一次性任务变为 `failed`，原因为 “Missed execution window”；周期和间隔任务转到下一次。对晚一点也必须执行的任务（例如备份），请设置更长的阈值。
 
 ## 时区
 
-调度器按以下优先顺序解析时区：
+时间按实例时区解析和显示：优先使用 `~/zylos/.env` 中的 `TZ`，其次是 `TZ` 环境变量，都没有则用 UTC。
 
-1. `~/zylos/.env` 中的 `TZ` 字段
-2. `process.env.TZ`
-3. 回退到 `UTC`
+每个任务在创建时会保存当时的时区，之后每次运行都按这个时区计算。因此修改实例时区不会挪动已有任务：设在 09:00 的 cron 任务仍在它保存的时区的 09:00 运行。想让某个 cron 任务改用新时区，修改时区后用 `update <task-id> --cron "<expression>"` 重新设置一次计划。
 
-时间按配置的时区解析和显示，数据库内部以 UTC 存储。
+修改实例时区请在 Dashboard 中打开 **设置 → 本机运行 → 实例时区**，它会提示重启受影响的服务。如果你直接编辑 `.env`，请重启调度器：
 
-## 任务生命周期
-
-```
-pending ──► running ──► done
-  │                      │
-  ├── pause ──► paused   │
-  │              │       │
-  │              resume  │
-  │              │       │
-  └──────────────┘       │
-                         │
-  failed ◄───────────────┘
+```bash
+pm2 restart scheduler
 ```
 
-- **pending**：任务已调度但尚未到期
-- **running**：任务已分发给 Claude
-- **done**：任务成功完成
-- **paused**：任务已临时暂停
-- **failed**：任务分发或执行失败
+## 内置维护任务
 
-对于定期任务（cron/间隔），完成一次任务后会自动调度下一次。
+一些例行任务由活动监控器运行，而不是调度器，因此不依赖定时任务，也不会出现在任务列表里：
 
-## 内置定时任务
+| 任务 | 时间 | 默认 |
+|---|---|---|
+| 记忆整理（dreaming） | 每天 02:00（几点运行由 `memory_dream_hour` 设定，取值 0-23） | 始终开启 |
+| 记忆快照（本地 git 提交） | 每天 03:00 | 始终开启 |
+| 检查 Zylos 和组件新版本 | 每天 06:00 或之后（`upgrade_check_enabled`） | 开启 |
+| 系统健康检查（PM2、磁盘、内存） | 每 24 小时（`health_check_enabled`） | 开启 |
+| Claude Code 升级（仅 Claude Code 运行时） | 每天 05:00 或之后（`daily_upgrade_enabled`） | 关闭 |
 
-活动监控器在 C5 调度器之外独立处理几项内置定时操作：
-
-| 任务 | 计划 | 用途 |
-|------|----------|---------|
-| 心跳 | 每 30 分钟 | 验证 Claude 是否响应 |
-| 健康检查 | 每 6 小时 | 检查 PM2、磁盘、内存 |
-| 每日升级 | 本地时间早上 5:00 | 升级 Claude Code |
-| 记忆提交 | 本地时间凌晨 3:00 | Git 提交记忆文件 |
-
-这些任务直接在活动监控器中运行以保证可靠性——不依赖 Claude 存活才能调度。
+版本检查、健康检查和 Claude Code 升级可以用 `zylos config set <key> true|false` 开启或关闭。
 
 ## 服务管理
 
@@ -142,3 +142,5 @@ pm2 status scheduler
 pm2 logs scheduler
 pm2 restart scheduler
 ```
+
+任务保存在 `~/zylos/scheduler/scheduler.db`。

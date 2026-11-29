@@ -1,142 +1,73 @@
 ---
 title: 技能
-description: 如何通过模块化技能包扩展 Zylos，为其提供专业知识和工作流。
+description: 什么是技能、Agent 如何加载技能、Zylos 1.0 自带哪些技能，以及组件如何添加自己的技能。
 ---
 
-技能是用专业能力扩展 Zylos 的模块化软件包。每个技能提供特定领域的知识、工作流、脚本或工具集成，将 Zylos 从通用 Agent 转变为特定任务的专家。
+**技能**是一个文件夹，里面是指令，以及可选的脚本和参考文件，用来教 Agent 做某一类事情：通过某个渠道回复、安排工作、升级自身、按你的部署清单操作。Zylos 自身的各个子系统就是通过技能来操作的；你也可以用技能添加新能力，而不必改动 Zylos。
 
-## 技能能提供什么
+## 技能与组件
 
-- **专业工作流** -- 针对特定领域的多步骤流程
-- **工具集成** -- 与 API、文件格式或服务交互的指引
-- **领域专业知识** -- 公司特定知识、数据模式、业务逻辑
-- **捆绑资源** -- 复杂任务所需的脚本、参考资料和素材
+| | 技能 | 组件 |
+|---|---|---|
+| 是什么 | 指令（`SKILL.md`），加上可选的脚本和参考资料 | 可安装的软件包，通常带有自己的常驻服务 |
+| 如何运行 | 任务需要时由 Agent 读取 | 一个 PM2 服务，外加一个告诉 Agent 如何使用它的技能 |
+| 安装方式 | 直接创建（或让 Agent 帮你创建） | `zylos add <name>` |
+| 例子 | 代码审查清单、部署流程 | Telegram 渠道、浏览器 |
 
-## 技能结构
+每个组件都自带一个技能，让 Agent 知道怎么用它。但技能不一定是组件：只需要指令和脚本的技能不需要服务。安装组件见[组件](/zh/docs/components)，自己开发见[扩展 Zylos](/zh/docs/extending)。
 
-每个技能存放在 `~/zylos/.claude/skills/<skill-name>/`，遵循以下结构：
+## 技能存放在哪里、如何加载
 
-```
-skill-name/
-├── SKILL.md              # 必须：元数据 + 指令
-├── scripts/              # 可执行代码（Node.js、Bash、Python）
-├── references/           # 按需加载的文档
-└── assets/               # 输出中使用的文件（模板、图片等）
-```
+所有技能都在 `~/zylos/.claude/skills/<name>/`，每个技能一个文件夹。Claude Code 直接在这里发现它们；其他运行时通过 `~/zylos/.agents/skills` 找到同一个文件夹，这是 Zylos 启动会话时创建的链接。因此切换运行时，所有技能都还在。
 
-### SKILL.md
+技能分三步加载，所以装很多技能代价也很小：
 
-定义技能的核心文件，分为两部分：
+1. **名称和描述**：始终对 Agent 可见。描述写明技能做什么、什么时候用，Agent 据此决定是否打开它。
+2. **`SKILL.md` 正文**：只有任务与描述匹配时才读取。
+3. **脚本、参考资料和素材**：只有指令要求时才读取或运行。脚本可以直接执行，不必读进上下文窗口。
 
-**YAML Frontmatter**（元数据）：
-```yaml
----
-name: my-skill
-description: >-
-  技能的作用及使用时机。
-  这是主要触发器——Claude 通过阅读此描述
-  来决定何时激活该技能。
----
-```
+部分内置技能标记为不可由用户调用：它们在后台运行或由系统自己使用，不会作为命令出现。
 
-**Markdown 正文**（指令）：
-只在技能触发后加载。包含 Claude 执行技能所需的流程、示例和参考资料。
+## Zylos 1.0 内置技能
 
-### 发现机制
+| 技能 | 负责内容 |
+|---|---|
+| `comm-bridge` | [通信桥](/zh/docs/architecture/communication-bridge)：通过 `reply via` 回复、主动发送、会话间消息、对话历史 |
+| `dashboard` | Dashboard 服务及其对话渠道，包括在回复中使用图表、选项卡片、表单和附件 |
+| `scheduler` | 创建和管理[定时任务](/zh/docs/architecture/scheduler) |
+| `zylos-memory` | 读取和维护[记忆](/zh/docs/architecture/memory)；每晚的记忆整理（dreaming） |
+| `activity-monitor` | 负责启动、监视、重启会话并让其休眠的守护进程（后台服务） |
+| `health-check` | 定期检查 PM2 服务、磁盘和内存（由活动监控器触发） |
+| `http` | Caddy Web 服务器：HTTPS、文件分享、组件路由 |
+| `component-management` | 安装、升级和卸载组件，以及切换运行时 |
+| `create-skill` | 编写新技能：结构、约定、脚手架和校验脚本 |
+| `new-session` | 上下文窗口快满时，写好交接后换用新的上下文 |
+| `restart-claude` | 重启 Agent 运行时（Claude Code、Codex 或 Antigravity），例如修改设置之后 |
+| `upgrade-claude` | 平滑停止并重启，升级 Claude Code（仅限 Claude Code） |
+| `check-context` | 查看当前上下文窗口和 token 用量 |
+| `shell` | `zylos shell`（交互式命令行聊天）背后的渠道 |
 
-技能采用三级渐进式披露系统：
-
-1. **元数据**（约 100 词）——始终在上下文中。Claude 通过阅读技能名称和描述来决定激活哪个技能。
-2. **SKILL.md 正文**（小于 5000 词）——触发时加载，包含流程和指引。
-3. **捆绑资源**（不限大小）——按需加载，脚本无需读入上下文即可执行。
-
-这意味着安装大量技能的代价很低——只有元数据始终存在，完整指令仅在需要时加载。
-
-## 内置技能
-
-Zylos 内置了几个驱动核心子系统的技能：
-
-| 技能 | 系统 | 用途 |
-|-------|--------|---------|
-| `comm-bridge` | C4 | 消息路由和对话管理 |
-| `zylos-memory` | C3 | 记忆同步和维护 |
-| `scheduler` | C5 | 任务调度 CLI |
-| `activity-monitor` | C2 | 健康监控（PM2 服务） |
-| `http` | C6 | Web 服务器配置 |
-| `create-skill` | -- | 创建新技能的向导 |
+内置技能是 Zylos 的一部分，通过 `zylos upgrade --self` 更新。不要直接修改它们，升级时改动会被替换。
 
 ## 组件技能
 
-当你安装一个组件（如 Telegram 或 Lark）时，它会自动在 `~/zylos/.claude/skills/<name>/` 链接一个技能。该技能告诉 Claude 如何使用该组件——如何发送消息、管理访问控制以及排查问题。
+安装组件时，`zylos add` 会把组件代码和技能放到 `~/zylos/.claude/skills/<name>/`，把配置和数据放到 `~/zylos/components/<name>/`。之后 Agent 就知道如何使用这个组件：如何通过渠道发送、管理谁可以和它对话、如何排查问题。升级会替换代码文件夹，保留数据文件夹。
 
-## 创建新技能
+## 你自己的技能
 
-### 快速开始
-
-```bash
-# 初始化新技能
-node ~/zylos/.claude/skills/create-skill/scripts/init-skill.js my-skill
-```
-
-这将创建一个技能模板目录，包含：
-- 带有正确 frontmatter 和占位内容的 `SKILL.md`
-- 示例 `scripts/`、`references/` 和 `assets/` 目录
-
-### 编写 SKILL.md
-
-**Frontmatter 建议：**
-- `description` 是主要触发机制。清楚说明技能**做什么**以及**何时使用**
-- 保持描述全面——Claude 依赖它来决定是否激活
-
-**正文建议：**
-- 面向另一个 AI Agent 编写，而非人类。包含 Claude 默认不具备的程序性知识
-- 正文保持在 500 行以内，以减少上下文占用
-- 将详细参考资料移至 `references/` 文件
-
-### 可选 Frontmatter 字段
-
-```yaml
-allowed-tools: Read, Grep           # 无需提示即可使用的工具
-model: sonnet                       # 技能激活时的模型覆盖
-context: fork                       # 在隔离的子 Agent 中运行
-disable-model-invocation: true      # 只有用户可触发（非 Claude）
-user-invocable: false               # 只有 Claude 可触发（不显示在菜单中）
-```
-
-## 设计原则
-
-### 渐进式披露
-
-保持 `SKILL.md` 精简。接近 500 行时，将内容拆分到参考文件：
+可以让 Agent 为你经常重复的工作流创建一个技能，也可以自己写。新技能放在 `~/zylos/.claude/skills/<skill-name>/`。最简单的技能只有一个文件：
 
 ```markdown
-# My Skill
+---
+name: release-checklist
+description: Steps for preparing a release of our web app. Use when asked to prepare, cut or check a release.
+---
 
-## Quick Start
-[核心流程]
+# Release checklist
 
-## Advanced Features
-- **Feature A**: See [references/feature-a.md](references/feature-a.md)
-- **Feature B**: See [references/feature-b.md](references/feature-b.md)
+1. ...
 ```
 
-Claude 只在需要时加载参考文件，保持上下文窗口高效。
+完整步骤见[扩展 Zylos](/zh/docs/extending)。
 
-### 用脚本保障可靠性
-
-将重复性或易出错的操作放入脚本：
-
-```
-scripts/
-├── process-data.js     # 确定性数据处理
-├── validate.js         # 输入验证
-└── deploy.sh           # 部署步骤
-```
-
-脚本的 token 效率高（执行时不读入上下文），且具有确定性（相同输入，相同输出）。
-
-### 根据脆弱程度匹配自由度
-
-- **高自由度**（文字指令）：当多种方法都可行时
-- **中等自由度**（参数化脚本）：当有推荐模式时
-- **低自由度**（特定脚本）：当操作脆弱或对顺序敏感时
+在运行第三方技能或代码之前，Agent 会先检查其中是否有意外的网络请求、是否访问凭据、行为是否超出其声称的范围，发现可疑之处会先告诉你。

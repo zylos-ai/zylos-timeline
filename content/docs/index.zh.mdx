@@ -1,53 +1,43 @@
 ---
 title: 文档
-description: 安装、使用和扩展 Zylos 所需的一切。
+description: 安装、使用和运维 Zylos——一个让 AI Agent 拥有记忆、日程和联系渠道的开源系统。
 ---
 
-你的全天候 AI 团队成员。持久记忆、多渠道通信、自主行动——持续学习，随时就绪。
+Zylos 把 AI 编程 Agent（Claude Code、Codex 或 Antigravity）变成一个长期运行在你自己 Linux 服务器或 Mac 上的助手。它补上了 Agent 自身缺少的能力：重启后依然保留的记忆，你不在时也能按时执行任务的调度器，Telegram、Lark 等消息渠道，以及出问题时自动重启、自我修复的运维能力。你可以在内置的 Dashboard 里和它对话，也可以在常用的聊天软件里找它。
+
+每个对话都有自己的会话（session）：私聊、群聊和 Dashboard 对话可以同时处理，而所有会话共享同一个身份、同一份记忆和同一套技能。Zylos 以 MIT 协议开源，是人机协作平台 [OpenMax](https://openmax.com) 的核心。
 
 <Cards>
-  <Card title="5 分钟快速上手" href="/docs/getting-started/installation">
-    一条命令完成安装，一个向导完成配置，搞定。
+  <Card title="安装 Zylos" href="/zh/docs/getting-started/installation">
+    一条命令装好依赖、CLI 和你的 Agent。
+  </Card>
+  <Card title="上手第一步" href="/zh/docs/getting-started/first-steps">
+    打开 Dashboard，和 Agent 对话，接入一个渠道。
   </Card>
 </Cards>
 
-## Zylos 能做什么
-
-| | |
-|---|---|
-| **全天候在线** | 在你的服务器上 24/7 运行。即使你在睡觉，也能在 Telegram、Lark、Slack、WhatsApp 或 Web 控制台上响应消息。 |
-| **持久记忆** | 跨会话记住你的偏好、项目和决策。 |
-| **自主行动** | 自主安排任务、监控自身健康状态，无需等待你的指令便可主动执行。 |
-| **数据在你手中** | 一切都保存在你的服务器上，除 AI 模型外不依赖任何云服务。 |
-| **多渠道接入** | 一个 AI，全平台覆盖。支持 Telegram、Lark、Slack、WhatsApp、Web 控制台等。 |
-| **模块化设计** | 按需安装所需功能，并可构建自定义技能来扩展能力。 |
-
-## 探索文档
+## 浏览文档
 
 <Cards>
-  <Card title="快速入门" href="/docs/getting-started/what-is-zylos">
-    了解 Zylos 是什么、需要什么，以及如何安装。
+  <Card title="快速入门" href="/zh/docs/getting-started/what-is-zylos">
+    Zylos 是什么、如何安装、上手步骤和 AI 运行时。
   </Card>
-  <Card title="渠道" href="/docs/channels">
-    接入 Telegram、Lark、Slack、WhatsApp 等平台。
+  <Card title="Dashboard" href="/zh/docs/dashboard">
+    用浏览器对话、监控、管理定时任务、记忆和设置。
   </Card>
-  <Card title="组件" href="/docs/components">
-    可用组件、配置方式和管理操作。
+  <Card title="渠道" href="/zh/docs/channels">
+    通过 Telegram、Lark 等消息平台联系你的 Agent。
   </Card>
-  <Card title="运维" href="/docs/operations">
-    安全、HTTPS 及故障排查。
+  <Card title="组件" href="/zh/docs/components">
+    添加渠道和能力，并保持更新。
   </Card>
-  <Card title="架构" href="/docs/architecture">
-    核心系统（C1–C6）、记忆、调度与技能。
+  <Card title="运维" href="/zh/docs/operations">
+    安全、HTTPS 访问与故障排查。
   </Card>
-  <Card title="扩展 Zylos" href="/docs/extending">
-    构建自定义技能和组件。
+  <Card title="架构" href="/zh/docs/architecture">
+    会话、记忆、通信桥、调度器和技能的工作方式。
   </Card>
-  <Card title="实战案例" href="/docs/getting-started/showcase">
-    看 Zylos 如何落地——真实团队、真实工作流、真实成果。
+  <Card title="扩展 Zylos" href="/zh/docs/extending">
+    开发你自己的技能和组件。
   </Card>
 </Cards>
-
-## 为什么选择 Zylos？
-
-大多数 AI 助手在你关闭标签页后就会忘记你。Zylos 运行在你的服务器上，记住你教给它的一切，跨平台通信，并能自主行动——即使你不在身边也不例外。

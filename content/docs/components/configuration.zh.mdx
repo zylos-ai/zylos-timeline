@@ -1,89 +1,120 @@
 ---
 title: 配置
-description: Zylos 的配置体系——环境变量、配置文件与密钥管理。
+description: Zylos 的设置、凭据和自定义指令存放在哪里，以及如何修改。
 ---
 
-Zylos 使用分层配置体系。密钥存储在 `~/zylos/.env`，运行时设置存储在各组件的 `config.json` 文件中，行为指令存储在 `CLAUDE.md` 中。
+大多数设置都可以直接告诉 Agent 来改（“把 Telegram 私聊策略改成 allowlist”），或者在 Dashboard 的设置页里修改。本页说明每类设置存放在哪里，方便你自己查看或修改。
 
-## 环境文件
+## 设置存放位置
 
-主配置文件为 `~/zylos/.env`，存储 API Key、Token 和全局设置。
+| 内容 | 文件 | 修改方式 |
+|------|------|----------|
+| 密钥与环境：凭据、时区、代理 | `~/zylos/.env` | 编辑文件；时区也可在 Dashboard 设置中修改 |
+| 核心设置：域名、协议、通知语言、告警目标 | `~/zylos/.zylos/config.json` | `zylos config` |
+| 组件的设置 | `~/zylos/components/<name>/config.json` | 告诉 Agent、使用组件的管理命令，或编辑文件 |
+| Dashboard 的端口和监听地址 | `~/zylos/components/dashboard/config.json` | 编辑文件 |
+| 你给 Agent 的长期指令 | `~/zylos/ZYLOS.md` | 编辑文件，或告诉 Agent |
+| 已安装组件 | `~/zylos/.zylos/components.json` | 由命令行管理，请勿手动修改 |
 
-```bash
-# 核心设置
-TZ=Asia/Shanghai
-ANTHROPIC_API_KEY=sk-ant-...
+## 环境文件：`~/zylos/.env`
 
-# 域名和代理（可选）
-DOMAIN=your-domain.com
-HTTPS_PROXY=http://proxy:port
-
-# 渠道凭证
-TELEGRAM_BOT_TOKEN=110201543:AAH...
-LARK_APP_ID=cli_a9f...
-LARK_APP_SECRET=...
-```
-
-> 切勿将 `.env` 提交到版本控制。默认情况下已在 `.gitignore` 中忽略。
-
-## 配置文件
-
-每个组件在其目录下都有一个 `config.json`：
-
-```
-~/zylos/components/telegram/config.json
-~/zylos/components/lark/config.json
-```
-
-这些文件包含非敏感的运行时配置，如访问策略、群组设置和功能开关，可安全地查看和修改。
-
-## 修改配置
-
-### 通过 Zylos
-
-最简单的方式是直接告诉 Zylos：
-
-```
-Change the Telegram DM policy to allowlist
-```
-
-Zylos 知道每个设置的存储位置，会帮你完成修改。
-
-### 手动修改
-
-1. 编辑对应文件（`~/zylos/.env` 或组件的 `config.json`）
-2. 重启受影响的服务：
+`.env` 存放密钥和环境设置。Zylos 会保证它只有你的用户可读（权限 `0600`）。不要把它提交到代码仓库，也不要贴到聊天里。
 
 ```bash
-# 重启指定组件
-pm2 restart zylos-telegram
+# 实例时区（IANA 名称）
+TZ=America/New_York
 
-# 重启所有服务
-pm2 restart all
+# 运行时凭据，由 zylos init 或 zylos runtime 写入
+# CLAUDE_CODE_OAUTH_TOKEN=...
+# ANTHROPIC_API_KEY=...
+# OPENAI_API_KEY=...
+
+# 如果网络需要，配置出站代理
+# HTTPS_PROXY=http://proxy:port
+
+# 把凭据存放在这里的组件
+# TELEGRAM_BOT_TOKEN=...
+# LARK_APP_ID=...
+# LARK_APP_SECRET=...
 ```
 
-## 关键配置项
+| 变量 | 含义 |
+|------|------|
+| `TZ` | 实例时区，调度器、记忆日志和各服务都使用它 |
+| `CLAUDE_CODE_OAUTH_TOKEN`、`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_BASE_URL` | Claude Code 的凭据及可选的自定义接口地址 |
+| `OPENAI_API_KEY`、`OPENAI_BASE_URL` | Codex 的凭据及可选的自定义接口地址 |
+| `HTTP_PROXY`、`HTTPS_PROXY` | 出站连接代理 |
+| `CLAUDE_BYPASS_PERMISSIONS` | `true`（默认）时 Agent 无需逐项授权即可无人值守地工作 |
+| `CODEX_BYPASS_PERMISSIONS` | 设为 `false` 可关闭 Zylos 为 Codex 设置的无人值守默认值 |
 
-### 全局设置（位于 `~/zylos/.env`）
+要提高 `zylos add`、`zylos upgrade` 访问 GitHub 的频率上限，请在运行这些命令的 shell 里 export 一个只读的 `GITHUB_TOKEN`（或 `GH_TOKEN`）；CLI 读取的是环境变量，不是 `~/zylos/.env`。
 
-| 变量 | 说明 |
-|----------|-------------|
-| `ANTHROPIC_API_KEY` | 你的 Anthropic API Key |
-| `TZ` | 时区（例如 `Asia/Shanghai`、`America/New_York`） |
-| `DOMAIN` | 你的服务器域名（用于 HTTPS） |
-| `HTTPS_PROXY` | 出站连接的 HTTP 代理 |
+运行时凭据请用 `zylos runtime` 修改，不要手动编辑，因为它们同时保存在运行时自己的设置里。详见[运行时](/zh/docs/getting-started/runtimes)。
 
-### 各组件配置
+**时区。** Dashboard 设置页会显示实例时区，管理员可以从列表中选择新的时区。保存本身不会重启任何服务；随后 Dashboard 会提示重启读取 `TZ` 的核心服务（scheduler、activity-monitor、c4-dispatcher）。如果手动修改了 `TZ`，请自己重启：
 
-每个组件在其 SKILL.md 文件中记录了自己的配置项。常见模式：
+```bash
+pm2 restart scheduler activity-monitor c4-dispatcher
+```
 
-- **凭证** -- 存储在 `~/zylos/.env` 中，带有组件前缀（例如 `TELEGRAM_BOT_TOKEN`）
-- **访问控制** -- 存储在 `config.json` 的 `dmPolicy`、`groupPolicy`、`allowFrom` 字段中
-- **功能开关** -- 存储在 `config.json` 的组件特定键中
+正在运行的 Agent 会话要到下次启动时才会使用新时区。其他组件可能也需要重启。
 
-## 安全说明
+## 核心设置：`zylos config`
 
-- API Key 和 Token 只存储在 `.env` 文件中
-- `.env` 文件具有受限权限（`600`）
-- Zylos 不会在群聊或日志中暴露密钥
-- 组件配置（`config.json`）不包含敏感值
+核心设置保存在 `~/zylos/.zylos/config.json`，用命令行读取和修改：
+
+```bash
+zylos config                       # 显示全部设置
+zylos config get <key>             # 显示某一项
+zylos config set <key> <value>     # 修改某一项
+zylos config unset <key>           # 删除某一项（仅部分键支持）
+```
+
+常用键：
+
+| 键 | 取值 | 含义 |
+|----|------|------|
+| `domain` | 域名 | Caddy 和 Dashboard 链接使用的服务器域名，通过 `zylos init` 设置 |
+| `protocol` | `https`、`http` | 修改后会重写 Caddyfile 并重新加载 Caddy。详见 [HTTP 服务](/zh/docs/operations/http-service) |
+| `language` | `zh`、`en` | 系统通知的语言，也可在 Dashboard 的 **设置 → 本机运行 → 系统通知语言** 中设置。`unset` 会恢复旧版文案 |
+| `alert_target` | `channel:endpoint` 或 `default` | 系统告警发往哪里。未设置时，告警发到 Dashboard 的 Origin 对话 |
+| `daily_upgrade_enabled` | `true`、`false` | 每天当地时间 5:00 自动升级 Claude Code，默认关闭 |
+
+有两项设置有专门的命令：运行时（`zylos runtime <name>`）和会话模式（`zylos session-mode switch <single|multi>`）。`zylos config set session_mode` 会被拒绝。
+
+## 组件设置
+
+每个组件的设置保存在 `~/zylos/components/<name>/config.json`，例如渠道的访问策略和群列表。`~/zylos/.claude/skills/<name>/` 下的 `SKILL.md` 记录了这些设置项，Agent 修改前会先阅读它。
+
+组件会声明安装时需要的配置值。根据组件不同，`zylos add` 会把它们存入 `~/zylos/.env`（Telegram 和 Lark 就是这样），或存入组件自己的 `config.json`。
+
+手动修改组件文件后，重启它的服务：
+
+```bash
+pm2 restart zylos-<name>
+```
+
+升级会保留数据目录，所以这些设置在组件升级后依然有效。
+
+## Dashboard 设置
+
+本机安装时，Dashboard 默认监听 `127.0.0.1` 的 `3470` 端口，两者都可以在 `~/zylos/components/dashboard/config.json`（`host`、`port`）中修改。改完后用 `pm2 restart zylos-dashboard` 重启。改端口不会同步到 Caddy 路由，运行 `zylos init` 也不会；请按 [修改 Dashboard 端口](/zh/docs/operations/http-service#changing-dashboards-port) 手动修改路由。
+
+这个文件里只保存 Dashboard 密码的哈希值，不要在这里改密码，请使用 `zylos dashboard reset-password`。详见 [Dashboard](/zh/docs/dashboard)。
+
+## 自定义指令
+
+Agent 的指令文件（例如 Claude Code 下的 `~/zylos/CLAUDE.md`）由 Zylos 的系统指令和你自己的 `~/zylos/ZYLOS.md` 组合而成。系统部分会在升级时被替换，`ZYLOS.md` 永远不会被覆盖。你的长期指令请写在这里。
+
+如果某些规则需要在每个会话一开始就生效（比如工具链或平台规则），可以把 Markdown 文件放进 `~/zylos/custom-hooks/session-start/`。每次会话启动时按文件名顺序读取，可以用 `10-`、`20-` 这样的数字前缀排序。请尽量简短：这些内容每个会话都会加载。
+
+## 修改后需要重启什么
+
+| 修改了 | 重启 |
+|--------|------|
+| 组件的 `config.json` 或它在 `.env` 中的值 | `pm2 restart zylos-<name>` |
+| `TZ` | `pm2 restart scheduler activity-monitor c4-dispatcher`（或确认 Dashboard 提示的重启） |
+| Dashboard 的 `config.json` | `pm2 restart zylos-dashboard`；改了端口还要手动修改 Caddy 路由并运行 `pm2 reload caddy` |
+| 用 `zylos config set` 修改 `protocol` | 无需重启，Caddy 会自动重新加载 |
+| `language` | 无需重启，新通知即生效 |
+| `ZYLOS.md` 或会话启动指令 | 无需重启，下一个会话生效 |

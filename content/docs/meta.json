@@ -1,4 +1,13 @@
 {
   "title": "Documentation",
-  "pages": ["index", "getting-started", "channels", "components", "operations", "architecture", "extending"]
+  "pages": [
+    "index",
+    "getting-started",
+    "dashboard",
+    "channels",
+    "components",
+    "operations",
+    "architecture",
+    "extending"
+  ]
 }

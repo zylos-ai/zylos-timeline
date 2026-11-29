@@ -1,0 +1,96 @@
+---
+title: Dashboard
+description: The browser app that comes with Zylos, for conversations, monitoring, schedules, memory and settings.
+---
+
+Dashboard is the browser app for your Zylos agent. Use it to talk to the agent, see what it is doing, check usage and cost, manage scheduled tasks, read and edit memory, and change settings. It is part of Zylos itself: `zylos init` installs and starts it, and `zylos upgrade --self` upgrades it. There is nothing extra to install.
+
+## Open Dashboard
+
+Dashboard runs as the PM2 service `zylos-dashboard` on port `3470`. In a native installation it listens only on the machine itself (`127.0.0.1`). How you reach it depends on how Zylos was installed:
+
+| Setup | Address |
+|---|---|
+| Caddy with a domain (`--domain`) | `https://<your-domain>/dashboard/` |
+| No domain, or `--no-caddy` | `http://127.0.0.1:3470/`, reachable only on that machine |
+| Docker (`-p 3470:3470`) | `http://localhost:3470/`; the published port is also reachable from other computers |
+
+`zylos init` prints the right address at the end; use that one (it can be `http://`). To reach Dashboard from other computers, set up a domain with Caddy; see [HTTP service](/docs/operations/http-service).
+
+To change the port or bind address, edit `port` and `host` in `~/zylos/components/dashboard/config.json` and run `pm2 restart zylos-dashboard`. The Caddy route keeps the old port, even if you run `zylos init` again; update it by hand as described in [Changing Dashboard's port](/docs/operations/http-service#changing-dashboards-port).
+
+## Sign in
+
+Dashboard always asks for a password. A new installation generates a random password, and non-quiet `zylos init` shows it once at the end. Only a hash is stored, so the password cannot be shown again. Quiet mode and Docker startup never print it.
+
+To set a new password:
+
+```bash
+zylos dashboard reset-password
+```
+
+In Docker: `docker exec -it zylos zylos dashboard reset-password`.
+
+The command shows a new password once, signs out every browser and API session (including remembered logins), and restarts Dashboard so the new password applies at once. Keep the password out of files, shell history and logs. Repeated failed logins are locked out for a while.
+
+## Main areas
+
+The top bar switches between the main areas. The **Technical details** switch shows extra columns and numbers for operators; the other icons open settings, the machine list and the light or dark theme.
+
+| Area | What you can do there |
+|---|---|
+| **Overview** | See the agent's state: every session (Origin, Dashboard conversations, channel chats) with its state (working, idle, waiting, stuck, sleeping) and current activity. Technical details add queue length, context use and model. Open a session to see its timeline and usage, interrupt it or restart it. |
+| **Conversations** | Talk to the agent. See [Conversations](/docs/dashboard/conversations). |
+| **Schedule** | List scheduled tasks as enabled, paused, expired or delivered. Create, edit, pause, resume and delete tasks. |
+| **Memory** | Browse the agent's memory files and edit them. A save that conflicts with a newer change is refused, so you do not overwrite the agent's own updates. |
+| **Usage & cost** | Token usage, cost and message volume over time. |
+| **Settings** | Configure Dashboard and this machine (below). |
+
+Usage history and cost views are available for Claude Code and Codex. Process health, system resources, communication and scheduler monitoring work with every runtime.
+
+### Settings
+
+Settings has six sections:
+
+| Section | Contains |
+|---|---|
+| **Account** | Sign out, remote access to conversations and terminal, API keys |
+| **General** | Settings for this browser: technical details, language, theme, sound |
+| **This machine** | Zylos version and upgrade instruction, time zone, terminal observer, session mode and idle reclaim time, session hosting, system notification language |
+| **Other machines** | This machine's address and the other Zylos machines shown in Fleet |
+| **AI settings** | Default AI engine, model and effort; runtime CLI version and upgrade |
+| **Model pricing** | Prices used to calculate cost, fast mode |
+
+Changing the time zone saves it without restarting anything. Dashboard then offers to restart the core services that need the new value. Running sessions use the new time zone when they next start.
+
+### Terminal observer
+
+The observer is an optional, read-only view of the agent's terminal in the browser. Install and enable it in **Settings → This machine → Terminal observer**, then open the **Observer** tab. Keyboard input is not forwarded. It is available on macOS Apple Silicon, Linux x64 and Linux arm64 hosts. Viewers see everything the agent's terminal shows, so give access only to people you trust.
+
+### Fleet: several machines
+
+If you run Zylos on more than one machine, one Dashboard can show them all. Add the other machines in **Settings → Other machines** with an API key created on each of them (**Settings → Account**). The Fleet view then shows every machine with its state, and you can open each one.
+
+A read key lets Fleet show status. Conversations and the terminal observer on another machine also need an admin key and the switch **Allow remote access to conversations and terminal** turned on at that machine. The switch is off by default, and turning it off cuts remote access immediately. Your own browser sign-in is never affected by it.
+
+## Session modes
+
+Zylos runs in one of two session modes. New installations use **multi**.
+
+| | Multi (multiple groups) | Single (single session) |
+|---|---|---|
+| Sessions | Each conversation, chat and topic has its own session; they handle messages at the same time | The whole machine has one session (Origin); messages wait their turn |
+| Origin conversation | Writable | Writable |
+| Other Dashboard conversations | Writable; **New conversation** is available | Read only; **New conversation** is hidden |
+| Idle sessions | Reclaimed after the idle time (default 55 minutes); the next message starts them again | Origin is reclaimed after the idle time in the same way |
+
+Reclaiming an idle session keeps its memory and conversations. The first reply after a wake-up takes a little longer. Change the idle time in **Settings → This machine** (5 to 1440 minutes).
+
+To switch modes, use **Settings → This machine → Session mode**, or:
+
+```bash
+zylos session-mode switch single   # or: multi
+zylos session-mode status
+```
+
+A switch keeps Origin running. Other sessions stop once their in-flight deliveries settle, even if they are still working, so an answer in progress can be cut off. Delivery pauses during the switch. Queued messages are kept and delivered afterwards under the new mode (in single mode, all go to Origin). One exception: when switching to single, queued internal messages between the agent's own sessions that are addressed to a session other than Origin are discarded. To start a new installation directly in single mode, install with `--session-mode single`.

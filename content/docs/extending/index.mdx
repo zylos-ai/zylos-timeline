@@ -1,85 +1,140 @@
 ---
 title: Extending Zylos
-description: Create custom skills and components to add new capabilities.
+description: Add new abilities to your agent by creating a skill, or build a component when you need a channel or a long-running service.
 ---
 
-Zylos is designed to be extended. Whether you need a new workflow, an integration with an external service, or a new communication channel, you can build it as a **skill** or a **component**.
+You can extend Zylos in two ways. A **skill** teaches the agent a workflow with instructions and optional scripts. A **component** is an installable package with its own service, used for new channels, background services and larger integrations. Both live alongside the built-in skills described in [Skills](/docs/architecture/skills).
 
-## Skills vs Components
+## Skill or component?
 
-| | Skills | Components |
-|---|--------|------------|
-| **What** | Knowledge + workflow packages | Standalone services |
-| **Runs as** | Instructions loaded into the agent's context | PM2 services with their own process |
-| **Use for** | Procedures, domain knowledge, tool guidance | Channels, background services, complex integrations |
-| **Examples** | PR review workflow, deployment checklist | Telegram bot, Lark webhook handler |
+| You need | Build |
+|---|---|
+| A procedure the agent should follow (a release checklist, a report format, how to use an internal API) | A skill |
+| Scripts the agent runs on demand | A skill with a `scripts/` folder |
+| A new messaging channel (Slack, Discord, WhatsApp...) | A communication component |
+| Something that must keep running when the agent is idle (a webhook receiver, a poller, a web app) | A component |
+| Something others should install with one command | A component published to the registry |
 
-**Rule of thumb**: If it's knowledge or a workflow the agent follows, make it a skill. If it needs a long-running process, make it a component.
+Rule of thumb: if it is knowledge or a workflow, make it a skill. If it needs its own process, make it a component.
 
-## Creating a Skill
+## Create a skill
 
-Tell Zylos:
+### Ask the agent
 
-```
-Create a skill called "deploy" that handles deployment to production
-```
+The quickest way is to describe what you want in any conversation:
 
-Zylos has a built-in skill scaffolding tool. It will create the skill structure, write the initial `SKILL.md`, and set up scripts — all through conversation. You describe what the skill should do, and Zylos builds it.
+> Create a skill called "release-checklist" for preparing a release of our web app: run the tests, update the changelog, tag the version and post a summary here.
 
-A skill consists of:
+The agent follows its built-in `create-skill` guide: it asks for concrete examples if needed, creates the folder in `~/zylos/.claude/skills/`, writes `SKILL.md` and any scripts, and validates the result. Then use the skill on real work and ask for changes when something is missing:
 
-- **`SKILL.md`** -- Metadata (name, description, trigger conditions) and instructions the agent follows
-- **`scripts/`** -- Executable code for deterministic operations
-- **`references/`** -- Documentation the agent reads on demand
+> The release checklist should also check that all CI checks pass before tagging.
 
-The `description` field in `SKILL.md` is what determines when the skill activates — write it carefully.
+### Or write it yourself
 
-### Iterating
+1. Create the skeleton:
 
-After creation, test the skill on real tasks and refine through conversation:
+   ```bash
+   node ~/zylos/.claude/skills/create-skill/scripts/init-skill.js release-checklist
+   ```
 
-```
-The deploy skill should also check that tests pass before deploying
-```
+   This creates `~/zylos/.claude/skills/release-checklist/` with a `SKILL.md` template and example `scripts/`, `references/` and `assets/` folders. Delete the examples you do not need.
 
-Zylos will update the skill files accordingly.
+2. Edit `SKILL.md`. The frontmatter needs `name` and `description`; the body holds the instructions.
 
-## Creating a Component
+   ```markdown
+   ---
+   name: release-checklist
+   description: >-
+     Steps for preparing a release of our web app. Use when asked to prepare,
+     cut or check a release, or to tag a new version.
+   ---
 
-Components are standalone Node.js packages that run as PM2 services. We provide an official template to get started:
+   # Release checklist
+
+   1. Run `npm test` and stop if anything fails.
+   2. ...
+   ```
+
+3. Validate it:
+
+   ```bash
+   node ~/zylos/.claude/skills/create-skill/scripts/validate.js ~/zylos/.claude/skills/release-checklist
+   ```
+
+### Writing a good skill
+
+- **The description decides when the skill is used.** The agent sees only the name and description until it opens a skill, so state what it does and the requests or situations that should trigger it. Put all "when to use" information there, not in the body.
+- **Keep `SKILL.md` short**, under about 500 lines. Move detailed material into `references/` files and say in `SKILL.md` when to read each one.
+- **Put fragile or repeated steps in scripts.** Scripts are deterministic and can run without being read into the agent's context.
+- **Write for the agent**, in the imperative. Include what it would not know on its own: your conventions, schemas, commands and pitfalls. Skip general explanations.
+- **Do not add readme or changelog files** to a skill folder; they only add noise.
+
+## Build a component
+
+Components are Node.js packages that run as PM2 services and are installed with the `zylos` CLI. Start from the official template:
 
 **[zylos-ai/zylos-component-template](https://github.com/zylos-ai/zylos-component-template)**
 
-Point your AI coding assistant (Claude Code, Cursor, etc.) at this template repo and describe what you want to build. The template contains the complete structure, conventions, and integration patterns — your AI can read it and implement your component from there.
+### With an AI assistant
 
-### What the Template Provides
+Point your agent (or any AI coding assistant) at the template repository and describe what you want:
 
-- **C4 integration** -- Message receiving and sending scripts
-- **PM2 service definition** -- `ecosystem.config.cjs`
-- **Lifecycle hooks** -- `post-install.js`, `pre-upgrade.js`, `post-upgrade.js`
-- **Admin CLI** -- Access control and configuration management
-- **SKILL.md** -- Agent instructions for using the component
+> Create a discord component using zylos-component-template.
 
-### Publishing
+The template includes a development guide written for AI assistants and a full specification, so the assistant can build the component from there.
 
-Components are distributed as GitHub repositories. Users install with:
+### By hand
 
 ```bash
-zylos add org/my-component
+git clone https://github.com/zylos-ai/zylos-component-template.git
+cd zylos-component-template
+./init.sh discord "Discord messaging bot" communication
 ```
 
-## Sharing Your Component
+`init.sh` takes a lowercase name, a one-line description and a type, `communication`, `capability` or `utility` (default `capability`). It creates `../zylos-<name>` with placeholders filled in. For types other than `communication`, the messaging files are removed.
 
-Built something useful? Submit it to the [Zylos Registry](https://github.com/zylos-ai/zylos-registry) so other users can install it with `zylos add`. Community components are listed alongside official ones in `zylos search`.
+### What a component contains
 
-## Best Practices
+| Part | Purpose |
+|---|---|
+| `SKILL.md` | Component metadata for the CLI (type, service, data directory, lifecycle hooks, required configuration) and the instructions the agent reads to use it |
+| `src/index.js` | The service entry point, with graceful shutdown and configuration hot-reload |
+| `ecosystem.config.cjs` | The PM2 service definition |
+| `hooks/` | `configure.js` (stores configuration collected at install), `post-install.js`, `pre-upgrade.js`, `post-upgrade.js` |
+| `scripts/send.js` | Communication components: delivers the agent's outgoing messages to the platform |
+| `scripts/session-group.js` | Communication components: tells Zylos which session group an address belongs to |
 
-### Skills
-- Keep `SKILL.md` under 500 lines -- split long content into reference files
-- Write the `description` carefully -- it determines when the skill triggers
-- Put fragile operations in scripts rather than inline instructions
+Once installed, the code lives in `~/zylos/.claude/skills/<name>/` and its configuration and data in `~/zylos/components/<name>/`. Upgrades replace the code and keep the data. Settings the component needs are declared in `SKILL.md` under `config`; the CLI collects them at install time and passes them to the `configure` hook.
 
-### Components
-- Use ESM (`import`/`export`), not CommonJS
-- Implement lifecycle hooks for clean upgrades
-- Keep configurations minimal -- sensible defaults over extensive options
+### Communication components
+
+A channel connects to Zylos through the [communication bridge](/docs/architecture/communication-bridge):
+
+- **Incoming**: when a message arrives from the platform, the component calls C4's `c4-receive.js` with its channel name, the conversation's address, the formatted message and the address's session group (`--session-group <group>`). The template's `src/lib/c4.js` and `src/lib/format.js` do this.
+- **Outgoing**: when the agent replies, C4 first runs the component's `scripts/session-group.js <endpoint>` to find the group that owns the address and refuses the send if it is not the sending session's group. It then runs `scripts/send.js <endpoint> <message>`. This argument form is the default; a component that declares stdin delivery (`c4: { delivery: stdin }` in its `SKILL.md` frontmatter) instead gets one JSON packet on standard input with the endpoint, session group and message.
+- **Sessions**: the session group decides which conversations get their own [session](/docs/architecture/sessions). Both directions must give the same group for the same address, so compute it in one place: in the template, `sessionGroupFromEndpoint()` in `src/lib/session-group.js` feeds both `--session-group` and `scripts/session-group.js`. A channel that passes no group and has no script shares one session group across the whole channel.
+
+Your channel then gets the same sessions, delivery rules, history and memory as every built-in channel.
+
+### Try it locally
+
+```bash
+zylos add ./zylos-discord       # install from a local path
+zylos status                    # check its service is online
+```
+
+`zylos add` also accepts `org/repo`, a URL, or a registry name, optionally with `@version`, and `--branch <name>` to install from a git branch. Never edit `~/zylos/pm2/ecosystem.config.cjs` by hand; Zylos regenerates it.
+
+### Components that add startup context
+
+A component can add a short block to every session's startup context, for example the current rules of the platform it connects to. Startup waits at most 5.5 seconds for each block, so the block must be read from a local cache, never fetched over the network at startup. The template's specification describes the declaration format.
+
+## Publish
+
+Components are distributed as GitHub repositories. Anyone can install yours with:
+
+```bash
+zylos add your-org/zylos-discord
+```
+
+To make it discoverable with `zylos search` and installable by name, submit it to the [Zylos Registry](https://github.com/zylos-ai/zylos-registry). The official components, such as [zylos-telegram](https://github.com/zylos-ai/zylos-telegram), [zylos-lark](https://github.com/zylos-ai/zylos-lark) and [zylos-browser](https://github.com/zylos-ai/zylos-browser), are good reference implementations.

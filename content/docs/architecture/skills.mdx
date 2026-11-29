@@ -1,142 +1,73 @@
 ---
 title: Skills
-description: How to extend Zylos with modular skill packages that provide specialized knowledge and workflows.
+description: What skills are, how the agent loads them, which skills ship with Zylos 1.0 and how components add their own.
 ---
 
-Skills are modular packages that extend Zylos with specialized capabilities. Each skill provides domain-specific knowledge, workflows, scripts, or tool integrations that transform Zylos from a general-purpose agent into a specialist for specific tasks.
+A **skill** is a folder of instructions, and optionally scripts and reference files, that teaches the agent how to do one kind of task: reply through a channel, schedule work, upgrade itself, follow your deployment checklist. Skills are how Zylos's own subsystems are operated, and how you add new abilities without changing Zylos.
 
-## What Skills Provide
+## Skills and components
 
-- **Specialized workflows** -- multi-step procedures for specific domains
-- **Tool integrations** -- instructions for working with APIs, file formats, or services
-- **Domain expertise** -- company-specific knowledge, schemas, business logic
-- **Bundled resources** -- scripts, references, and assets for complex tasks
+| | Skill | Component |
+|---|---|---|
+| What it is | Instructions (`SKILL.md`), plus optional scripts and references | An installable package, usually with its own long-running service |
+| How it runs | Read by the agent when a task needs it | A PM2 service, plus a skill that tells the agent how to use it |
+| Installed with | Created in place (or by the agent on request) | `zylos add <name>` |
+| Examples | A review checklist, a deployment procedure | The Telegram channel, the browser |
 
-## Skill Structure
+Every component includes a skill, so the agent knows how to use it. Not every skill is a component: a skill that only needs instructions and scripts does not need a service. See [Components](/docs/components) for installing them and [Extending Zylos](/docs/extending) for building your own.
 
-Every skill lives in `~/zylos/.claude/skills/<skill-name>/` and follows this structure:
+## Where skills live and how they are loaded
 
-```
-skill-name/
-├── SKILL.md              # Required: metadata + instructions
-├── scripts/              # Executable code (Node.js, Bash, Python)
-├── references/           # Documentation loaded on demand
-└── assets/               # Files used in output (templates, images)
-```
+All skills are in `~/zylos/.claude/skills/<name>/`, one folder each. Claude Code discovers them there directly. Other runtimes find the same folder through `~/zylos/.agents/skills`, a link Zylos creates when it launches a session, so switching runtimes keeps every skill.
 
-### SKILL.md
+Skills are loaded in three steps, so having many installed costs little:
 
-The core file that defines the skill. It has two parts:
+1. **Name and description**: always visible to the agent. The description says what the skill does and when to use it; this is how the agent decides to open it.
+2. **The body of `SKILL.md`**: read only when a task matches the description.
+3. **Scripts, references and assets**: read or run only when the instructions call for them. Scripts can run without being read into the context window.
 
-**YAML Frontmatter** (metadata):
-```yaml
----
-name: my-skill
-description: >-
-  What the skill does and when to use it.
-  This is the primary trigger — Claude reads this
-  to decide when to activate the skill.
----
-```
+Some built-in skills are marked as not user-invocable: they run in the background or are used by the system itself, and do not appear as commands.
 
-**Markdown Body** (instructions):
-Only loaded after the skill triggers. Contains the procedures, examples, and references Claude needs to execute the skill.
+## Built-in skills in Zylos 1.0
 
-### How Discovery Works
+| Skill | What it covers |
+|---|---|
+| `comm-bridge` | The [communication bridge](/docs/architecture/communication-bridge): replying through `reply via`, proactive sends, messages between sessions, conversation history |
+| `dashboard` | The Dashboard service and its conversation channel, including charts, choice cards, forms and attachments in replies |
+| `scheduler` | Creating and managing [scheduled tasks](/docs/architecture/scheduler) |
+| `zylos-memory` | Reading and maintaining [memory](/docs/architecture/memory); nightly memory dreaming |
+| `activity-monitor` | The supervisor that starts, watches, restarts and puts sessions to sleep (background service) |
+| `health-check` | The periodic check of PM2 services, disk and memory (run when the activity monitor asks) |
+| `http` | The Caddy web server: HTTPS, file sharing, component routes |
+| `component-management` | Installing, upgrading and removing components, and switching runtimes |
+| `create-skill` | Writing new skills: structure, conventions, scaffolding and validation scripts |
+| `new-session` | Starting a fresh context with a handoff when the context window fills up |
+| `restart-claude` | Restarting the agent runtime (Claude Code, Codex or Antigravity), for example after a settings change |
+| `upgrade-claude` | Upgrading Claude Code with a graceful shutdown and restart (Claude Code only) |
+| `check-context` | Checking current context window and token usage |
+| `shell` | The channel behind `zylos shell`, the interactive command-line chat |
 
-Skills use a three-level progressive disclosure system:
+Built-in skills are part of Zylos and are updated by `zylos upgrade --self`. Do not edit them in place; changes are replaced on upgrade.
 
-1. **Metadata** (~100 words) -- Always in context. Claude reads skill names and descriptions to decide which skill to activate.
-2. **SKILL.md body** (< 5k words) -- Loaded when the skill triggers. Contains procedures and guidance.
-3. **Bundled resources** (unlimited) -- Loaded on demand. Scripts can be executed without reading into context.
+## Component skills
 
-This means the cost of having many skills installed is low -- only metadata is always present. The full instructions are loaded only when needed.
+When you install a component, `zylos add` places its code and its skill in `~/zylos/.claude/skills/<name>/`, and its configuration and data in `~/zylos/components/<name>/`. After that, the agent knows how to use the component: how to send through a channel, manage who may talk to it, or troubleshoot it. Upgrades replace the code folder and keep the data folder.
 
-## Built-in Skills
+## Your own skills
 
-Zylos comes with several core skills that power its subsystems:
-
-| Skill | System | Purpose |
-|-------|--------|---------|
-| `comm-bridge` | C4 | Message routing and conversation management |
-| `zylos-memory` | C3 | Memory sync and maintenance |
-| `scheduler` | C5 | Task scheduling CLI |
-| `activity-monitor` | C2 | Health monitoring (PM2 service) |
-| `http` | C6 | Web server configuration |
-| `create-skill` | -- | Guide for creating new skills |
-
-## Component Skills
-
-When you install a component (like Telegram or Lark), it automatically links a skill at `~/zylos/.claude/skills/<name>/`. This skill tells Claude how to interact with that component -- how to send messages, manage access control, and troubleshoot issues.
-
-## Creating a New Skill
-
-### Quick Start
-
-```bash
-# Initialize a new skill
-node ~/zylos/.claude/skills/create-skill/scripts/init-skill.js my-skill
-```
-
-This creates a template skill directory with:
-- `SKILL.md` with proper frontmatter and placeholder content
-- Example `scripts/`, `references/`, and `assets/` directories
-
-### Writing the SKILL.md
-
-**Frontmatter tips:**
-- `description` is the primary trigger mechanism. Be clear about **what** the skill does and **when** to use it
-- Keep descriptions comprehensive -- Claude uses them to decide activation
-
-**Body tips:**
-- Write for another AI agent, not a human. Include procedural knowledge that Claude wouldn't have by default
-- Keep the body under 500 lines to minimize context usage
-- Move detailed reference material to `references/` files
-
-### Optional Frontmatter Fields
-
-```yaml
-allowed-tools: Read, Grep           # Tools allowed without permission prompt
-model: sonnet                       # Model override when skill is active
-context: fork                       # Run in isolated subagent
-disable-model-invocation: true      # Only user can trigger (not Claude)
-user-invocable: false               # Only Claude can trigger (hidden from menu)
-```
-
-## Design Principles
-
-### Progressive Disclosure
-
-Keep `SKILL.md` lean. Split content into reference files when approaching 500 lines:
+Ask the agent to create a skill for a workflow you repeat, or write one yourself. A new skill goes in `~/zylos/.claude/skills/<skill-name>/`. A minimal skill is one file:
 
 ```markdown
-# My Skill
+---
+name: release-checklist
+description: Steps for preparing a release of our web app. Use when asked to prepare, cut or check a release.
+---
 
-## Quick Start
-[Essential procedure here]
+# Release checklist
 
-## Advanced Features
-- **Feature A**: See [references/feature-a.md](references/feature-a.md)
-- **Feature B**: See [references/feature-b.md](references/feature-b.md)
+1. ...
 ```
 
-Claude loads reference files only when needed, keeping the context window efficient.
+See [Extending Zylos](/docs/extending) for the full procedure.
 
-### Scripts for Reliability
-
-Put repetitive or fragile operations in scripts:
-
-```
-scripts/
-├── process-data.js     # Deterministic data processing
-├── validate.js         # Input validation
-└── deploy.sh           # Deployment steps
-```
-
-Scripts are token-efficient (executed without reading into context) and deterministic (same input, same output).
-
-### Match Freedom to Fragility
-
-- **High freedom** (text instructions): When multiple approaches work
-- **Medium freedom** (parameterized scripts): When a preferred pattern exists
-- **Low freedom** (specific scripts): When operations are fragile or sequence-critical
+Before the agent runs a skill or code from a third party, it inspects it for unexpected network calls, access to credentials and behavior beyond what it claims, and flags anything suspicious to you first.

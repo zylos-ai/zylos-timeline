@@ -1,144 +1,146 @@
 ---
 title: Scheduler
-description: The C5 task scheduling system that enables Zylos to act autonomously on a schedule.
+description: How Zylos runs tasks at a set time, on a cron schedule or at an interval, so the agent can act while you are away.
 ---
 
-The Scheduler (C5) enables Zylos to work autonomously by dispatching tasks at specific times or intervals. Instead of only responding when prompted, Zylos can schedule follow-ups, periodic checks, and deferred work -- effectively "waking itself up" at the right moment.
+The scheduler lets the agent act without being asked: a reminder in 30 minutes, a report every morning, a check every two hours, a follow-up when a CI run should have finished. It runs as the PM2 service `scheduler` and hands each task to the agent through the [communication bridge](/docs/architecture/communication-bridge) when it is due.
 
-## How It Works
+## Asking for a task
 
-```
-Scheduler (PM2 service)
-    │
-    ├── Checks for due tasks every second
-    ├── Verifies Claude is alive and healthy
-    └── Dispatches via C4 control queue
-            │
-            └── C4 delivers to Claude when idle
-```
+You normally create tasks by asking in any conversation:
 
-1. The scheduler runs as a PM2 service, checking for due tasks continuously
-2. When a task is due, it checks that Claude is alive (via the activity monitor status file)
-3. It dispatches the task through the C4 control queue
-4. C4 handles delivery timing -- waiting for Claude to be idle if needed
-5. Claude processes the task and marks it as done
+> Remind me tomorrow at 9am to send the invoice.
+>
+> Every weekday at 8:30, send me a summary of open pull requests.
 
-## Task Types
+The agent creates the task with the scheduler CLI and tells you what it scheduled. You can see, pause and delete tasks in Dashboard, or ask the agent to change them. The agent also schedules tasks for itself, for example a wake-up to check on work that is still waiting before its session goes to sleep (see [Sessions](/docs/architecture/sessions)).
 
-| Type | Description | Example |
-|------|-------------|---------|
-| **One-time** | Runs once at a specific time | "Remind me to check the deployment at 3 PM" |
-| **Cron** | Runs on a cron schedule | "Send a daily briefing at 9 AM" |
-| **Interval** | Runs every N seconds/minutes | "Check server status every 30 minutes" |
+## How it works
 
-## CLI Reference
+1. Every 5 seconds the scheduler looks for pending tasks that are due.
+2. It hands the due task to C4 as a scheduler message. C4 decides when to deliver it: to which session, whether the runtime is healthy, whether to wait for idle, and in what order.
+3. As soon as C4 accepts the task, the run counts as delivered. A one-time task becomes `completed`; a recurring or interval task goes back to `pending` for its next run. Accepted means C4 has stored the task for delivery: the session may not have received it yet, and the work is not finished.
 
-All commands use the scheduler CLI:
+If C4's acceptance cannot be confirmed within 180 seconds, that run is marked failed and is not sent again. A recurring task continues with its next run; a failed one-time task stays visible and can be re-enabled with a new time.
+
+## Where a task runs
+
+| Task created | Runs in |
+|---|---|
+| With a reply target (a channel and address) | The session group that owns that address, and the result goes there |
+| In a conversation, without an explicit reply target | That conversation's session group |
+| From Origin, or with no reply target and no group | Origin |
+
+So a reminder you ask for in a Telegram group fires in that group's session, which wakes up if it is asleep.
+
+## Task types
+
+| Type | Timing option | Example |
+|---|---|---|
+| One-time, after a delay | `--in` | `--in "30 minutes"` |
+| One-time, at a time | `--at` | `--at "tomorrow 9am"` |
+| Recurring (cron) | `--cron` | `--cron "0 9 * * *"` |
+| Interval | `--every` | `--every "2 hours"` |
+
+Durations accept natural language (`"1 hour 30 minutes"`), short forms (`30m`, `2h`, `1d`) or a number of seconds.
+
+## Command reference
+
+The agent uses this CLI; you can use it too.
 
 ```bash
 CLI=~/zylos/.claude/skills/scheduler/scripts/cli.js
 ```
 
-### Adding Tasks
+### Add
 
 ```bash
-# One-time task at a specific time
-node $CLI add "Check deployment status" --at "2026-03-15 14:00"
-
-# Recurring task with cron schedule (daily at 9 AM)
-node $CLI add "Send morning briefing" --cron "0 9 * * *"
-
-# Interval task (every 30 minutes)
-node $CLI add "Check server health" --every 1800
-
-# Task with priority
-node $CLI add "Urgent check" --at "now + 5min" --priority 1
+node $CLI add "Check emails" --in "30 minutes" --priority 2
+node $CLI add "Send report" --at "tomorrow 9am"
+node $CLI add "Health check" --cron "0 9 * * *"
+node $CLI add "Check updates" --every "2 hours"
+node $CLI add "Daily report" --at "9am" --reply-channel telegram --reply-endpoint "<chat-id>"
+node $CLI add "Backup data" --cron "0 2 * * *" --miss-threshold 86400
 ```
 
-### Querying Tasks
+| Option | Meaning | Default |
+|---|---|---|
+| `--priority <1-3>` | 1 urgent, 2 high, 3 normal | `3` |
+| `--name "<name>"` | Display name | Start of the prompt |
+| `--reply-channel`, `--reply-endpoint` | Where the task runs and reports; give both or neither | None |
+| `--block-queue-until-idle` | Wait until the session is idle, and hold later deliveries until this one settles. For maintenance, not for notifications | Off |
+| `--miss-threshold <seconds>` | Skip a run that is overdue by more than this | `300` |
+| `--json` | Print the result as JSON. Use it when you need to know whether the command succeeded | Off |
+
+### Query
 
 ```bash
-# List all active tasks
-node $CLI list
-
-# Show next task due
-node $CLI next
-
-# Show currently running tasks
-node $CLI running
-
-# Show task history
-node $CLI history
+node $CLI list        # Active tasks (completed one-time tasks are hidden)
+node $CLI next        # The 5 nearest pending tasks
+node $CLI running     # Deliveries waiting for C4 to accept them
+node $CLI history     # Recent delivery history (20 rows; --limit up to 1000)
 ```
 
-### Managing Task Lifecycle
+### Change
 
 ```bash
-# Mark a task as done
-node $CLI done <task-id>
-
-# Pause a recurring task
+node $CLI update <task-id> --cron "0 10 * * *"     # New schedule
+node $CLI update <task-id> --prompt "New text"     # New task text
+node $CLI update <task-id> --in "30 minutes"       # Re-enable a failed or completed one-time task
+node $CLI update <task-id> --clear-reply           # Remove the reply target
 node $CLI pause <task-id>
-
-# Resume a paused task
 node $CLI resume <task-id>
-
-# Remove a task entirely
-node $CLI remove <task-id>
-
-# Update a task
-node $CLI update <task-id> --prompt "New task description"
+node $CLI remove <task-id>                         # Deletes the task and its history
 ```
 
-## Timezone
+Task IDs can be shortened to a unique prefix. For a recurring or interval task, `update --at` or `--in` moves only the next run and keeps the schedule. Timing changes are refused while a run is being delivered; retry a moment later. `done` is kept only for old prompts and does nothing, since delivery completes a run automatically.
 
-The scheduler resolves timezone in this order:
+## Task states
 
-1. `TZ` field in `~/zylos/.env`
-2. `process.env.TZ`
-3. Falls back to `UTC`
+| State | Meaning |
+|---|---|
+| `pending` | Waiting for its next run |
+| `running` | Being handed to C4; lasts only until C4 accepts it |
+| `completed` | A one-time task that was delivered |
+| `failed` | A one-time task that missed its window or whose delivery could not be confirmed |
+| `paused` | Skipped until resumed |
 
-Times are parsed and displayed in the configured timezone. The database stores everything in UTC internally.
+## Missed runs
 
-## Task Lifecycle
+If a task is overdue by more than its miss threshold (300 seconds by default), for example because the machine was off, the run is skipped. A one-time task becomes `failed` with "Missed execution window"; a recurring or interval task moves to its next run. Give tasks that must run even when late, such as backups, a longer threshold.
 
+## Time zone
+
+Times are read and shown in the instance time zone: `TZ` in `~/zylos/.env`, otherwise the `TZ` environment variable, otherwise UTC.
+
+Each task saves the time zone in effect when it was created and uses it for all its future runs. Changing the instance time zone therefore does not move existing tasks: a cron task set for 09:00 keeps running at 09:00 in its saved zone. To move a cron task to the new zone after a change, set its schedule again with `update <task-id> --cron "<expression>"`.
+
+To change the instance time zone, open Dashboard **Settings → This machine → Instance time zone**; it offers to restart the affected services. If you edit `.env` yourself, restart the scheduler:
+
+```bash
+pm2 restart scheduler
 ```
-pending ──► running ──► done
-  │                      │
-  ├── pause ──► paused   │
-  │              │       │
-  │              resume  │
-  │              │       │
-  └──────────────┘       │
-                         │
-  failed ◄───────────────┘
-```
 
-- **pending**: Task is scheduled but not yet due
-- **running**: Task has been dispatched to Claude
-- **done**: Task completed successfully
-- **paused**: Task is temporarily suspended
-- **failed**: Task dispatch or execution failed
+## Built-in maintenance jobs
 
-For recurring tasks (cron/interval), completing a task automatically schedules the next occurrence.
+Some routine jobs are run by the activity monitor rather than the scheduler, so they do not depend on scheduled tasks and do not appear in the task list:
 
-## Built-in Scheduled Tasks
+| Job | When | Default |
+|---|---|---|
+| Memory dreaming | Daily at 02:00 (the hour, 0-23, is set by `memory_dream_hour`) | Always on |
+| Memory snapshot (local git commit) | Daily at 03:00 | Always on |
+| Check for new Zylos and component versions | Daily at or after 06:00 (`upgrade_check_enabled`) | On |
+| System health check (PM2, disk, memory) | Every 24 hours (`health_check_enabled`) | On |
+| Claude Code upgrade (Claude Code runtime only) | Daily at or after 05:00 (`daily_upgrade_enabled`) | Off |
 
-The activity monitor handles several built-in scheduled operations outside the C5 scheduler:
+Turn the version check, health check and Claude Code upgrade on or off with `zylos config set <key> true|false`.
 
-| Task | Schedule | Purpose |
-|------|----------|---------|
-| Heartbeat | Every 30 minutes | Verify Claude is responsive |
-| Health check | Every 6 hours | Check PM2, disk, memory |
-| Daily upgrade | 5:00 AM local | Upgrade Claude Code |
-| Memory commit | 3:00 AM local | Git commit memory files |
-
-These run directly in the activity monitor for reliability -- they don't depend on Claude being alive to be scheduled.
-
-## Service Management
+## Service management
 
 ```bash
 pm2 status scheduler
 pm2 logs scheduler
 pm2 restart scheduler
 ```
+
+Tasks are stored in `~/zylos/scheduler/scheduler.db`.

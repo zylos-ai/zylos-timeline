@@ -1,4 +1,11 @@
 {
   "title": "Architecture",
-  "pages": ["index", "memory", "communication-bridge", "scheduler", "skills"]
+  "pages": [
+    "index",
+    "sessions",
+    "memory",
+    "communication-bridge",
+    "scheduler",
+    "skills"
+  ]
 }

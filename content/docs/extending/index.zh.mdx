@@ -1,85 +1,140 @@
 ---
 title: 扩展 Zylos
-description: 创建自定义技能和组件，为 Zylos 添加新能力。
+description: 通过创建技能给 Agent 增加新能力；需要新渠道或常驻服务时，开发一个组件。
 ---
 
-Zylos 被设计为可扩展的。无论你需要新的工作流、与外部服务的集成，还是新的通信渠道，都可以将其构建为**技能**或**组件**。
+扩展 Zylos 有两种方式。**技能**用指令和可选的脚本教会 Agent 一个工作流程。**组件**是带有自己服务的可安装软件包，用于新的渠道、后台服务和较大的集成。两者都和[技能](/zh/docs/architecture/skills)一页介绍的内置技能放在一起。
 
-## 技能 vs 组件
+## 技能还是组件？
 
-| | 技能 | 组件 |
-|---|--------|------------|
-| **是什么** | 知识和工作流包 | 独立运行的服务 |
-| **运行方式** | 加载到 Agent 上下文中的指令 | 拥有独立进程的 PM2 服务 |
-| **适用于** | 流程、领域知识、工具使用指引 | 渠道、后台服务、复杂集成 |
-| **示例** | PR 审查流程、部署检查清单 | Telegram Bot、Lark Webhook 处理器 |
+| 你需要 | 开发 |
+|---|---|
+| Agent 应遵循的流程（发布清单、报告格式、内部 API 的用法） | 技能 |
+| Agent 按需运行的脚本 | 带 `scripts/` 文件夹的技能 |
+| 新的消息渠道（Slack、Discord、WhatsApp……） | 通信组件 |
+| Agent 空闲时也要持续运行的东西（Webhook 接收器、轮询程序、Web 应用） | 组件 |
+| 希望别人一条命令就能安装的东西 | 发布到注册表的组件 |
 
-**经验法则**：如果是 Agent 需要遵循的知识或工作流，做成技能；如果需要长期运行的进程，做成组件。
+经验法则：如果是知识或工作流程，就做成技能；如果需要独立的进程，就做成组件。
 
 ## 创建技能
 
-告诉 Zylos：
+### 让 Agent 来做
 
-```
-Create a skill called "deploy" that handles deployment to production
-```
+最快的方式是在任意对话里描述你想要什么：
 
-Zylos 内置技能脚手架工具，会创建技能结构、编写初始 `SKILL.md`，并配置脚本——全程通过对话完成。你描述技能应该做什么，Zylos 来构建它。
+> 创建一个叫 “release-checklist” 的技能，用来准备我们 Web 应用的发布：跑测试、更新 changelog、打版本 tag，然后在这里发一份总结。
 
-技能由以下部分组成：
+Agent 会按照内置的 `create-skill` 指南操作：必要时先问几个具体例子，在 `~/zylos/.claude/skills/` 下创建文件夹，编写 `SKILL.md` 和需要的脚本，并做校验。之后在实际工作中使用这个技能，发现缺什么就让它改：
 
-- **`SKILL.md`** -- 元数据（名称、描述、触发条件）以及 Agent 遵循的指令
-- **`scripts/`** -- 用于确定性操作的可执行代码
-- **`references/`** -- Agent 按需读取的文档
+> 发布清单在打 tag 之前还要确认 CI 检查全部通过。
 
-`SKILL.md` 中的 `description` 字段决定技能何时激活——请仔细编写。
+### 或者自己写
 
-### 迭代优化
+1. 生成骨架：
 
-创建后，用真实任务测试技能，并通过对话持续改进：
+   ```bash
+   node ~/zylos/.claude/skills/create-skill/scripts/init-skill.js release-checklist
+   ```
 
-```
-The deploy skill should also check that tests pass before deploying
-```
+   这会创建 `~/zylos/.claude/skills/release-checklist/`，包含 `SKILL.md` 模板以及示例的 `scripts/`、`references/` 和 `assets/` 文件夹。用不到的示例可以删掉。
 
-Zylos 会相应地更新技能文件。
+2. 编辑 `SKILL.md`。frontmatter 必须有 `name` 和 `description`，正文写指令。
 
-## 创建组件
+   ```markdown
+   ---
+   name: release-checklist
+   description: >-
+     Steps for preparing a release of our web app. Use when asked to prepare,
+     cut or check a release, or to tag a new version.
+   ---
 
-组件是作为 PM2 服务运行的独立 Node.js 包。我们提供了官方模板供你快速上手：
+   # Release checklist
+
+   1. Run `npm test` and stop if anything fails.
+   2. ...
+   ```
+
+3. 校验：
+
+   ```bash
+   node ~/zylos/.claude/skills/create-skill/scripts/validate.js ~/zylos/.claude/skills/release-checklist
+   ```
+
+### 怎样写好一个技能
+
+- **描述决定技能何时被使用。** 在打开技能之前，Agent 只能看到名称和描述，所以要写清它做什么、哪些请求或情境应该触发它。所有“何时使用”的信息都放在描述里，不要放在正文。
+- **`SKILL.md` 保持简短**，大约 500 行以内。详细资料移到 `references/` 文件里，并在 `SKILL.md` 中说明何时读哪个文件。
+- **把容易出错或反复执行的步骤写成脚本。** 脚本结果确定，而且不必读进 Agent 的上下文就能运行。
+- **为 Agent 而写**，用祈使句。写上它自己不会知道的东西：你们的约定、数据结构、命令和坑点；不必写通用的解释。
+- **不要在技能文件夹里放 readme 或 changelog**，它们只会添乱。
+
+## 开发组件
+
+组件是以 PM2 服务运行、用 `zylos` CLI 安装的 Node.js 软件包。从官方模板开始：
 
 **[zylos-ai/zylos-component-template](https://github.com/zylos-ai/zylos-component-template)**
 
-将你的 AI 编程助手（Claude Code、Cursor 等）指向这个模板仓库，描述你想构建什么。模板包含完整的结构、规范和集成模式——AI 可以读取它并从中实现你的组件。
+### 借助 AI 助手
 
-### 模板提供的内容
+把你的 Agent（或任何 AI 编程助手）指向模板仓库，描述你想要什么：
 
-- **C4 集成** -- 消息接收和发送脚本
-- **PM2 服务定义** -- `ecosystem.config.cjs`
-- **生命周期钩子** -- `post-install.js`、`pre-upgrade.js`、`post-upgrade.js`
-- **管理 CLI** -- 访问控制和配置管理
-- **SKILL.md** -- Agent 使用该组件的指令
+> Create a discord component using zylos-component-template.
 
-### 发布
+模板里有一份写给 AI 助手的开发指南和完整的规范，助手可以据此完成组件。
 
-组件以 GitHub 仓库的形式分发，用户通过以下命令安装：
+### 手动创建
 
 ```bash
-zylos add org/my-component
+git clone https://github.com/zylos-ai/zylos-component-template.git
+cd zylos-component-template
+./init.sh discord "Discord messaging bot" communication
 ```
 
-## 分享你的组件
+`init.sh` 的参数依次是小写名称、一句话描述和类型：`communication`、`capability` 或 `utility`（默认 `capability`）。它会创建 `../zylos-<name>` 并填好占位符。类型不是 `communication` 时，消息相关文件会被移除。
 
-构建了有用的东西？将其提交到 [Zylos Registry](https://github.com/zylos-ai/zylos-registry)，让其他用户也能通过 `zylos add` 安装。社区组件与官方组件一起出现在 `zylos search` 结果中。
+### 组件包含什么
 
-## 最佳实践
+| 部分 | 用途 |
+|---|---|
+| `SKILL.md` | 供 CLI 读取的组件元数据（类型、服务、数据目录、生命周期钩子、所需配置），以及 Agent 使用组件时阅读的指令 |
+| `src/index.js` | 服务入口，带平滑退出和配置热加载 |
+| `ecosystem.config.cjs` | PM2 服务定义 |
+| `hooks/` | `configure.js`（保存安装时收集的配置）、`post-install.js`、`pre-upgrade.js`、`post-upgrade.js` |
+| `scripts/send.js` | 通信组件：把 Agent 发出的消息投递到平台 |
+| `scripts/session-group.js` | 通信组件：告诉 Zylos 某个地址属于哪个会话组 |
 
-### 技能
-- 保持 `SKILL.md` 在 500 行以内——将长篇内容拆分到参考文件
-- 仔细编写 `description`——它决定技能何时触发
-- 将易出错的操作放入脚本，而非内联指令
+安装后，代码位于 `~/zylos/.claude/skills/<name>/`，配置和数据位于 `~/zylos/components/<name>/`。升级会替换代码，保留数据。组件需要的设置在 `SKILL.md` 的 `config` 下声明；CLI 在安装时收集这些值，并交给 `configure` 钩子。
 
-### 组件
-- 使用 ESM（`import`/`export`），而非 CommonJS
-- 实现生命周期钩子以支持平滑升级
-- 保持配置精简——合理的默认值优于繁杂的选项
+### 通信组件
+
+渠道通过[通信桥](/zh/docs/architecture/communication-bridge)接入 Zylos：
+
+- **收到消息**：平台来消息时，组件调用 C4 的 `c4-receive.js`，传入渠道名、对话地址、格式化后的消息，以及该地址所属的会话组（`--session-group <group>`）。模板中的 `src/lib/c4.js` 和 `src/lib/format.js` 已经实现了这部分。
+- **发出消息**：Agent 回复时，C4 先运行组件的 `scripts/session-group.js <endpoint>`，查出这个地址属于哪个会话组；如果不是发送方会话所在的组，就拒绝发送。检查通过后再运行 `scripts/send.js <endpoint> <message>`。这种参数形式是默认方式；如果组件在 `SKILL.md` 的 frontmatter 中声明了标准输入投递（`c4: { delivery: stdin }`），则改为从标准输入收到一个 JSON 包，里面有地址、会话组和消息内容。
+- **会话**：会话组决定哪些对话拥有各自的[会话](/zh/docs/architecture/sessions)。同一个地址在收发两个方向上必须得到同一个会话组，所以要在一处计算：模板中由 `src/lib/session-group.js` 的 `sessionGroupFromEndpoint()` 同时供 `--session-group` 和 `scripts/session-group.js` 使用。既不传会话组、也没有这个脚本的渠道，整个渠道共用一个会话组。
+
+这样你的渠道就和每个内置渠道一样，拥有同样的会话、投递规则、历史和记忆。
+
+### 本地试用
+
+```bash
+zylos add ./zylos-discord       # 从本地路径安装
+zylos status                    # 确认它的服务在线
+```
+
+`zylos add` 也接受 `org/repo`、URL 或注册表中的名称，可以带 `@version`；加 `--branch <name>` 可从 git 分支安装。不要手动编辑 `~/zylos/pm2/ecosystem.config.cjs`，Zylos 会重新生成它。
+
+### 为启动上下文添加内容的组件
+
+组件可以在每个会话的启动上下文中加一小段内容，例如它所接入平台的当前规则。启动时每段内容最多等待 5.5 秒，所以这段内容必须从本地缓存读取，绝不能在启动时联网获取。声明格式见模板的规范文档。
+
+## 发布
+
+组件以 GitHub 仓库的形式分发。任何人都可以这样安装你的组件：
+
+```bash
+zylos add your-org/zylos-discord
+```
+
+想让它能被 `zylos search` 搜到、能按名称安装，就把它提交到 [Zylos Registry](https://github.com/zylos-ai/zylos-registry)。官方组件如 [zylos-telegram](https://github.com/zylos-ai/zylos-telegram)、[zylos-lark](https://github.com/zylos-ai/zylos-lark) 和 [zylos-browser](https://github.com/zylos-ai/zylos-browser) 都是很好的参考实现。

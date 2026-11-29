@@ -1,118 +1,171 @@
 ---
 title: 管理组件
-description: 安装、升级和卸载 Zylos 组件。
+description: 安装、查看、升级和卸载组件，以及升级 Zylos 本身。
 ---
 
-管理组件最简单的方式是直接告诉 Zylos 你想要做什么——通过任意已连接的渠道（Telegram、Lark、Web 控制台等）或本地 Shell 均可。
+管理组件有两种方式：
 
-## 安装组件
+- **告诉 Agent**：在任何渠道里说“安装 Slack 组件”“升级所有组件”“卸载 browser 组件”。Agent 会先说明将发生哪些变化，等你确认后才执行。
+- **在服务器上使用 `zylos` 命令行**。本页介绍的是命令行，Agent 执行的也是同样的命令。
 
-在对话中告诉 Zylos：
-
-```
-Add the Telegram component
-```
-
-Zylos 会安装组件、询问所需凭证（如 Bot Token）、配置服务并启动。
-
-可以从任意已连接的渠道，或通过本地 Shell（`zylos shell`）操作。
-
-**CLI 方式：**
+## 查找组件
 
 ```bash
-zylos add <component-name>
+zylos search            # 所有可用组件
+zylos search bot        # 按关键词筛选
+```
+
+只预览、不安装：
+
+```bash
+zylos add <name> --check
+```
+
+## 安装
+
+```bash
+zylos add <name>
+```
+
+安装程序会：
+
+1. 显示组件信息并请你确认（加 `--yes` 可跳过）
+2. 下载最新发布版并安装依赖
+3. 询问组件必需的设置，比如机器人 Token。输入的密钥不会显示在屏幕上。
+4. 保存这些设置：根据组件不同，存入 `~/zylos/.env` 或组件自己的 `config.json`
+5. 运行组件的安装钩子
+6. 如果组件有后台服务，启动对应的 PM2 服务
+
+有些组件还需要在外部平台上操作（创建应用、扫码登录等），具体见各渠道指南和组件的 README。
+
+其他安装来源：
+
+```bash
+zylos add telegram@0.2.0                    # 指定版本
+zylos add lark --branch feature/new-thing   # 指定 Git 分支（测试用）
+zylos add user/my-component                 # 官方组件库之外的 GitHub 仓库
+```
+
+来自官方组件库之外的组件会被标记为**第三方组件，未经 Zylos 团队验证**。安装前请先审阅代码，见[安全](/zh/docs/operations/security)。
+
+如果组件已经安装，`zylos add` 会停下并提示改用 `zylos upgrade`。
+
+## 查看已安装的组件
+
+```bash
+zylos list              # 已安装组件、版本和仓库
+zylos info <name>       # 单个组件的详情，包括其服务
+zylos status            # 所有服务的健康状态
+pm2 logs zylos-<name> --lines 50
 ```
 
 ## 升级组件
 
-告诉 Zylos：
-
-```
-Upgrade the Telegram component
-```
-
-或一次性升级所有组件：
-
-```
-Upgrade all components
-```
-
-Zylos 会检查更新、备份当前版本、下载新版本、保留你的配置并重启服务。
-
-**CLI 方式：**
+先检查：
 
 ```bash
-# 检查特定组件的更新
-zylos upgrade <component-name> --check
-
-# 升级特定组件
-zylos upgrade <component-name>
-
-# 一次性升级所有组件
-zylos upgrade --all
+zylos upgrade <name> --check
 ```
 
-### 升级 Zylos 核心
+这会显示已安装版本和最新版本、更新日志，以及你在本地改过的文件。然后升级：
 
 ```bash
-zylos upgrade --self
+zylos upgrade <name>          # 会请求确认
+zylos upgrade <name> --yes    # 不提示
 ```
 
-这会升级核心框架本身（`zylos` CLI 和内置组件）。
+升级过程：
+
+1. 停止组件服务
+2. 备份当前版本
+3. 把新版本合并进已安装的版本，尽量保留你的本地修改
+4. 安装依赖
+5. 更新组件的 Web 路由（如果有）
+6. 运行组件的升级后钩子
+7. 如果升级前服务在运行，重新启动它
+
+Web 路由（第 5 步）或升级后钩子（第 6 步）出问题不会撤销升级：这些步骤会被报告为已跳过（skipped），新版本保留。请根据升级输出手动处理。其他步骤失败时，升级会回滚到原来的版本，并逐项报告回滚结果。回滚本身也可能失败；如果报告里有失败的回滚项，请先处理好再使用该组件。
+
+数据目录 `~/zylos/components/<name>/`（配置、日志、媒体文件）与代码分开存放，升级后设置依然保留。
+
+### 组件的本地修改
+
+如果你改过组件的文件，升级会做三方合并：
+
+- 你没改过的文件，直接换成新版本。
+- 只有你改过的文件，保留你的版本。
+- 你和新版本都改过的文件，改动不重叠时自动合并。
+- 发生冲突时，安装新版本，你的版本保存在 `~/zylos/.claude/skills/<name>/.backup/<timestamp>/conflicts/` 下。升级输出会列出每个冲突，Agent 可以根据备份重新应用你的修改。
+
+如果想放弃本地修改、完全采用新版本，使用 `zylos upgrade <name> --mode overwrite`。
+
+Web 路由会按新版本重新生成，现有路由只保留端口；你在 Caddyfile 中对组件路由块做的手动修改会被覆盖。
+
+### 全部升级
+
+```bash
+zylos upgrade --all --check   # 哪些组件有更新
+zylos upgrade --all           # 确认一次后全部升级
+```
+
+## 升级 Zylos 本身
+
+Zylos 核心（`zylos` 命令行、核心服务和 Dashboard）单独升级：
+
+```bash
+zylos --version                 # 当前版本
+zylos upgrade --self --check    # 是否有新版本
+zylos upgrade --self            # 升级
+```
+
+稳定版发布在 [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases)。`zylos upgrade --self` 默认只在当前主版本内升级。要升级到指定版本（包括新的主版本），使用 `zylos upgrade --self --version <version>`，例如 `--version 1.0.0`。不支持降级。
+
+升级期间，Zylos 会停止服务，为数据库（通信记录、调度器和 Dashboard）做经过校验的快照，安装新版本，迁移数据库，合并内置技能，然后重启。如果升级在前期阶段失败，Zylos 可以恢复原来的版本、代码和数据库，前提是保存的快照和已停止的服务都能校验通过；否则它会停下来，保留相关材料供你检查。一旦升级越过截止点（数据库迁移完成、开始发布新的设置和指令之后），失败就只能用 `zylos upgrade --resume-finalize` 向前修复，绝不会恢复旧快照。
+
+**请始终使用 `zylos upgrade --self`。** 不要用 `npm install -g` 升级已经初始化的机器：它只替换了软件包，跳过了服务、依赖和数据的设置。如果已经这样做了，请运行 `zylos init` 完成设置。
+
+升级后，请按[升级后检查](/zh/docs/operations/troubleshooting#升级-zylos-之后)逐项确认。
+
+### 从 0.9.x 升级到 1.0
+
+- Zylos 1.0 已内置 Dashboard。如果装过独立的 `dashboard` 组件，请先卸载并保留数据：`zylos uninstall dashboard --yes`。在此之前，升级会以 `DASHBOARD_STILL_INSTALLED` 停止。
+- 支持从 0.9.3 及之后的稳定版升级。更早的版本请先运行 `zylos upgrade --self --branch release/0.9.3`，用 `zylos --version` 确认已是 0.9.3，再重新执行升级。
+
+### 核心升级中断时
+
+先查看只读状态：
+
+```bash
+zylos recovery status
+```
+
+它会输出记录下来的升级状态（事务日志），但不一定给出下一步命令。请根据记录的阶段选择：
+
+- **已记录截止点**（phase 为 `compensation_closed`，并有 `compensationCutoff` 记录）：运行 `zylos upgrade --resume-finalize` 把升级做完（可先用 `zylos upgrade --resume-finalize --status` 查看）。不要运行 `zylos recovery resume`。
+- **未记录截止点**：`zylos recovery resume` 继续回滚。
+
+如果状态不明确（列出了 diagnostics、出现不止一个事务，或 phase 为 `recovery_required`），或者升级进程仍在运行，两个命令都不要运行：保留快照和事务材料，按[自升级与恢复指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md)处理。
 
 ## 卸载组件
 
-告诉 Zylos：
-
-```
-Remove the Telegram component
-```
-
-默认情况下，数据（配置、日志）会被保留。如需彻底清除，可告诉 Zylos 进行完整移除。
-
-**CLI 方式：**
+先预览会删除哪些内容：
 
 ```bash
-# 移除组件（默认保留数据目录）
-zylos uninstall <component-name>
-
-# 移除组件及其数据目录
-zylos uninstall <component-name> --purge
+zylos uninstall <name> --check
 ```
 
-## 查看组件信息
-
-问 Zylos：
-
-```
-What components are installed?
-What's the status of my services?
-```
-
-**CLI 方式：**
+然后卸载：
 
 ```bash
-# 列出已安装的组件及版本
-zylos list
-
-# 检查服务健康状态
-zylos status
-
-# 查看 PM2 服务日志
-pm2 logs zylos-<component-name> --lines 50
+zylos uninstall <name>            # 会询问是否保留数据
+zylos uninstall <name> --yes      # 不提示，保留数据
+zylos uninstall <name> --purge    # 同时删除数据目录
 ```
 
-## 组件目录结构
+`zylos remove` 是 `zylos uninstall` 的别名。
 
-每个组件有两个目录——一个存放源代码（由 CLI 管理），一个存放运行时数据（你的配置和日志）：
+卸载会先运行组件的卸载前钩子，然后移除它的 PM2 服务、命令链接、Web 路由、代码目录，以及安装记录中的条目。除非加 `--purge`，数据目录 `~/zylos/components/<name>/` 会保留。
 
-```
-~/zylos/components/telegram/   # 运行时数据
-  config.json                  # 运行时配置
-  logs/                        # 组件日志
-  media/                       # 下载的媒体文件（如适用）
-```
+如果有其他组件依赖它，卸载会停下并列出这些组件；加 `--force` 可强制卸载。
 
-源代码和服务定义存放在技能目录中，在安装和升级过程中由 CLI 自动管理。通常不需要直接操作源文件。
-
-密钥（API Key、Token）存储在统一的环境文件中，不在组件目录内。
+命令行不会删除 `~/zylos/.env` 中该组件的凭据，请自行删除对应的行；由 Agent 代为卸载时，它会顺带清理。

@@ -1,0 +1,101 @@
+---
+title: AI 运行时
+description: 在 Claude Code、Codex 和 Antigravity 之间选择、登录，以及在不丢失记忆的情况下切换运行时。
+---
+
+运行时就是 Zylos 负责运行和保活的那个 AI Agent CLI：思考、读写文件、执行命令都由它完成，记忆、调度、渠道和守护则由 Zylos 提供。目前支持三种运行时：
+
+| 运行时 | 命令中的名称 | 登录方式 | 说明 |
+|---|---|---|---|
+| **Claude Code**（Anthropic） | `claude` | 浏览器登录、setup token、API Key、Bearer token | 默认。Dashboard 功能最完整。 |
+| **Codex**（OpenAI） | `codex` | 浏览器登录、设备码登录、API Key | 需要 Codex CLI v0.129.0 及以上，推荐 0.146 及以上。 |
+| **Antigravity**（Google） | `agy` | 仅 Gemini API Key | 选择它时 Zylos 会自动安装 Antigravity CLI。Dashboard 功能较少（见下文）。 |
+
+## 安装时选择运行时
+
+交互式的 `zylos init` 会询问使用哪个运行时。脚本化安装时用 `--runtime` 指定：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/install.sh | bash -s -- --runtime codex
+```
+
+缺少 Claude Code 和 Codex CLI 时，`zylos init` 会把两者都装上。选择 `agy` 时，Antigravity CLI 也会自动安装。
+
+## 登录
+
+### Claude Code
+
+| 方式 | 做法 |
+|---|---|
+| 浏览器登录（Claude 订阅） | 交互式 init 会提供该选项；或运行 `claude auth login` 后重试 |
+| Setup token（Claude 订阅，适合无界面服务器） | `--setup-token <token>` 或 `CLAUDE_CODE_OAUTH_TOKEN`。token 以 `sk-ant-oat` 开头，生成方法见 [Claude Code 认证文档](https://code.claude.com/docs/en/authentication) |
+| API Key（按用量计费） | `--api-key <key>` 或 `ANTHROPIC_API_KEY`，通过 `x-api-key` 请求头发送 |
+| Bearer token（兼容接口） | `zylos init --auth-token <token>` 或 `ANTHROPIC_AUTH_TOKEN`，以 `Authorization: Bearer` 发送 |
+| 自定义接口 | `--base-url <url>` 或 `ANTHROPIC_BASE_URL`，配合 API Key 或 Bearer token 使用 |
+
+Claude 凭证只能选一种：`--setup-token`、`--api-key` 和 `--auth-token` 互斥。
+
+### Codex
+
+| 方式 | 做法 |
+|---|---|
+| 浏览器登录 | 运行 `codex login` 后重试 |
+| 设备码登录（适合无界面服务器） | `zylos auth codex --device-code` |
+| API Key | `--codex-api-key <key>` 或 `OPENAI_API_KEY` |
+| 自定义接口 | `--codex-base-url <url>` 或 `OPENAI_BASE_URL`，地址通常以 `/v1` 结尾 |
+
+### Antigravity
+
+Antigravity 只接受 Gemini API Key。可以在实例环境中设置 `GEMINI_API_KEY`，或在切换时保存：
+
+```bash
+zylos runtime agy --save-apikey <key>
+```
+
+不支持个人 Google AI Pro / Ultra 订阅登录，也不支持 Vertex。校验 Key 时需要 `PATH` 中有 `curl`。
+
+## 切换运行时
+
+```bash
+zylos runtime status     # 查看当前默认运行时
+zylos runtime codex      # 把默认运行时改为 Codex
+```
+
+切换改变的是整个实例的默认运行时。记忆、技能和渠道都会保留；Zylos 会为新运行时重建 Agent 的指令，之后启动的会话都运行在新运行时上。
+
+如果切换会打断正在运行的会话，命令会停下并列出这些会话：
+
+```text
+Error [CONFIRMATION_REQUIRED]: This change may interrupt origin. Rerun zylos runtime codex with --yes to confirm.
+```
+
+加上 `--yes` 重新执行即表示确认。Zylos 随后会请求这些会话在新运行时上重启，正在回答中的会话会被打断。重启请求可能一直处于等待状态，也可能失败。命令会报告每个会话的结果；之后请用 `zylos status` 确认，没有重启成功的会话会在下次启动时改用新运行时。
+
+也可以在切换的同时保存凭证：
+
+```bash
+zylos runtime claude --save-apikey <anthropic-api-key>
+zylos runtime claude --save-setup-token <setup-token>
+zylos runtime claude --save-base-url https://claude-proxy.example.com
+zylos runtime codex --save-apikey <openai-api-key>
+zylos runtime codex --save-base-url https://proxy.example.com/v1
+```
+
+切换前，Zylos 会检查目标运行时能否正常登录。检查不通过时：
+
+| 结果 | 含义 | 处理方式 |
+|---|---|---|
+| `AUTH_FAILED` | 凭证被拒绝，或尚未登录 | 用 `zylos auth claude` 或 `zylos auth codex` 重新登录，或保存新的 Key（Antigravity：`zylos runtime agy --save-apikey <key>`） |
+| `AUTH_NOT_CONFIRMED` | 检查时连不上服务商 | 检查网络或代理后重试 |
+
+`--no-validate` 会跳过这项检查。只在运行时暂时无法检查时使用，例如网关还在配置中。
+
+也可以在 Dashboard 中切换：**设置 → AI 设置** 可以设定默认引擎和模型，并升级运行时 CLI。
+
+## 按对话设置运行时和模型
+
+多会话模式下，单个对话可以使用不同于默认值的运行时或模型，在 Dashboard 该对话的"AI 引擎与模型"设置中修改。设置过的对话在默认值变化时保持不变，其余对话跟随默认值。
+
+## Antigravity 的限制
+
+Antigravity 支持刚刚推出，暂不提供模型和思考强度的单独设置、Dashboard 的用量历史和费用视图，也不统计费用。Dashboard 的进程、系统、通信和调度监控对所有运行时都可用。

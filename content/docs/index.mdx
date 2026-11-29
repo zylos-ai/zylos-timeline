@@ -1,53 +1,43 @@
 ---
 title: Documentation
-description: Everything you need to install, use, and extend Zylos.
+description: Install, use and run Zylos, the open-source system that gives an AI agent memory, a schedule and a way to reach you.
 ---
 
-Your always-on AI teammate. Persistent memory, multi-channel communication, autonomous action — always learning, always ready.
+Zylos turns an AI coding agent (Claude Code, Codex or Antigravity) into a long-running assistant on your own Linux server or Mac. It adds what the agent lacks on its own: memory that survives restarts, a scheduler that runs tasks while you are away, messaging channels such as Telegram and Lark, and self-maintenance that restarts and repairs it when something fails. You talk to it in the built-in Dashboard or in the chat apps you already use.
+
+Each conversation gets its own session, so a DM, a group chat and a Dashboard conversation can be handled at the same time, while every session shares one identity, one memory and one set of skills. Zylos is open source (MIT) and is the core of [OpenMax](https://openmax.com), the Human x Agent collaboration platform.
 
 <Cards>
-  <Card title="Get Running in 5 Minutes" href="/docs/getting-started/installation">
-    One command to install. One wizard to configure. Done.
+  <Card title="Install Zylos" href="/docs/getting-started/installation">
+    One command installs the dependencies, the CLI and your agent.
+  </Card>
+  <Card title="First steps" href="/docs/getting-started/first-steps">
+    Open Dashboard, talk to your agent and add a channel.
   </Card>
 </Cards>
 
-## What Zylos Does
-
-| | |
-|---|---|
-| **Always On** | Runs 24/7 on your server. Responds on Telegram, Lark, Slack, WhatsApp, or the web console -- even when you're asleep. |
-| **Persistent Memory** | Remembers your preferences, projects, and decisions across every conversation. |
-| **Autonomous Action** | Schedules tasks, monitors its own health, and acts without waiting for your input. |
-| **Your Data, Your Server** | Everything stays on your machine. No cloud dependency beyond the AI model. |
-| **Multi-Channel** | One AI, every platform. Telegram, Lark, Slack, WhatsApp, web console, and more. |
-| **Modular** | Install only what you need. Build custom skills to extend capabilities. |
-
-## Explore the Docs
+## Explore the docs
 
 <Cards>
   <Card title="Getting Started" href="/docs/getting-started/what-is-zylos">
-    What Zylos is, what you need, and how to install it.
+    What Zylos is, how to install it, first steps and AI runtimes.
+  </Card>
+  <Card title="Dashboard" href="/docs/dashboard">
+    The browser app for conversations, monitoring, schedules, memory and settings.
   </Card>
   <Card title="Channels" href="/docs/channels">
-    Connect Telegram, Lark, Slack, WhatsApp, and more.
+    Reach your agent through Telegram, Lark and other messaging platforms.
   </Card>
   <Card title="Components" href="/docs/components">
-    Available components, configuration, and management.
+    Add channels and capabilities, and keep them up to date.
   </Card>
   <Card title="Operations" href="/docs/operations">
-    Security, HTTPS, and troubleshooting.
+    Security, HTTPS access and troubleshooting.
   </Card>
   <Card title="Architecture" href="/docs/architecture">
-    Core systems (C1--C6), memory, scheduling, and skills.
+    How sessions, memory, the communication bridge, the scheduler and skills work.
   </Card>
   <Card title="Extending Zylos" href="/docs/extending">
-    Build custom skills and components.
-  </Card>
-  <Card title="Showcase" href="/docs/getting-started/showcase">
-    See Zylos in action — real teams, real workflows, real results.
+    Build your own skills and components.
   </Card>
 </Cards>
-
-## Why Zylos?
-
-Most AI assistants forget you when you close the tab. Zylos runs on your server, remembers everything you teach it, communicates across platforms, and acts on its own -- even when you're not around.

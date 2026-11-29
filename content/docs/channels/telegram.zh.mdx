@@ -1,124 +1,159 @@
 ---
 title: Telegram
-description: 将 Zylos 连接到 Telegram，支持手机和桌面端消息收发。
+description: 通过 Telegram 机器人连接 Zylos，支持私聊、群聊和论坛话题。
 ---
 
-Telegram 渠道让你通过 Telegram Bot 与 Zylos 对话。它采用长轮询（无需 Webhook），因此无需端口转发，也能在防火墙和 NAT 后正常工作。
+Telegram 渠道让你通过自己的 Telegram 机器人和 Zylos 对话，支持私聊、群聊和论坛话题。它采用长轮询（long polling），服务器不需要公网域名、开放端口或 Webhook。
 
-**预计配置时间：** 5 分钟
+**配置时间：** 约 5 分钟。
 
-## 前提条件
+## 准备工作
 
 - 一个 Telegram 账号
-- 已在服务器上安装并运行的 Zylos
+- 已安装并运行的 Zylos（`zylos status` 显示核心服务均为 online）
 
-## 第一步：创建 Telegram Bot
+## 第一步：创建机器人
 
-1. 打开 Telegram，搜索 **@BotFather**
-2. 发送 `/newbot`
-3. 输入 Bot 的显示名称（例如"Zylos"）
-4. 输入用户名（必须以 `bot` 结尾，例如 `my_zylos_bot`）
-5. BotFather 将给你一个 **Bot Token**——复制并妥善保存
+1. 在 Telegram 中打开 **@BotFather**。
+2. 发送 `/newbot`。
+3. 输入显示名称（例如“Zylos”）。
+4. 输入用户名，必须以 `bot` 结尾，例如 `my_zylos_bot`。
+5. BotFather 会回复一个**机器人 Token**。复制并妥善保管：拿到 Token 的人就能控制这个机器人。
 
-> Bot Token 格式如下：`110201543:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw`
+可选：在 BotFather 中用 `/setdescription` 和 `/setuserpic` 设置机器人简介和头像。
 
-**可选：** 通过 BotFather 自定义你的 Bot：
-- `/setdescription` -- 设置 Bot 描述
-- `/setuserpic` -- 上传头像
-
-## 第二步：安装 Telegram 组件
+## 第二步：安装组件
 
 ```bash
 zylos add telegram
 ```
 
-安装程序会提示你输入 Bot Token，将 BotFather 提供的 Token 粘贴进去即可。
+安装程序会显示组件信息并请你确认，然后询问 `TELEGRAM_BOT_TOKEN`，粘贴 BotFather 给你的 Token 即可。接下来它会：
 
-如果你已连接其他渠道，也可以直接在对话中告诉 Zylos："添加 Telegram 组件"，它会自动执行相同的命令。
+1. 下载组件并安装依赖
+2. 把 Token 保存到 `~/zylos/.env`
+3. 创建数据目录 `~/zylos/components/telegram/`
+4. 启动 PM2 服务 `zylos-telegram`
 
-安装程序将会：
-1. 从 Zylos GitHub 仓库下载组件
-2. 配置 PM2 服务（`zylos-telegram`）
-3. 询问你的 Bot Token 并保存到 `~/zylos/.env`
+也可以在 Dashboard 的 Origin 对话里告诉 Agent：“安装 Telegram 组件”。它会先说明要安装的内容，等你确认后再向你索取 Token。
 
-## 第三步：配置访问控制
+## 第三步：认领机器人
 
-默认情况下，Bot 只响应**所有者**（第一个发消息的人）。你可以通过 Zylos 或组件的管理 CLI 修改此设置。
+1. 在 Telegram 中按用户名找到你的机器人。
+2. 点击 **Start**，或发送任意消息。
 
-**通过 Zylos（最简单）：**
+**第一个给机器人发消息的人会成为它的所有者（owner）。** 请在安装后立即由你本人完成这一步。Zylos 回复后，渠道就可以使用了。
 
-在任意已连接的渠道中直接告诉 Zylos：
-
-```
-Set the Telegram DM policy to allowlist
-Add @username to the Telegram allowlist
-```
-
-**通过管理 CLI：**
-
-每个组件都包含一个管理 CLI。可用命令：
+确认是否成功：
 
 ```bash
-# 查看当前配置
-zylos-telegram show
-
-# 设置私信策略
-zylos-telegram set-dm-policy allowlist
-
-# 按用户名或 Chat ID 允许特定用户
-zylos-telegram add-dm-allow @username
-
-# 向所有人开放私信（谨慎使用）
-zylos-telegram set-dm-policy open
-
-# 群组策略
-zylos-telegram set-group-policy allowlist
+pm2 status zylos-telegram
 ```
 
-> 关于如何查找和运行组件管理 CLI，请参阅[扩展 Zylos](/docs/extending)。
+服务应为 `online`。如果机器人没有回应，请看[故障排查](#故障排查)。
 
-访问策略：
-- `owner` -- 仅所有者可私信 Bot（默认）
-- `allowlist` -- 所有者 + 白名单用户
-- `open` -- 任何人都可以私信 Bot
+## 谁可以和机器人对话
 
-## 第四步：开始聊天
+私聊和群聊各有独立的策略。默认情况下只有所有者可以私聊，群聊只在已配置的群里生效。
 
-1. 打开 Telegram，通过用户名找到你的 Bot
-2. 点击 **Start** 或发送 `/start`
-3. 发送消息——Zylos 将会回复
+**私聊**（`dmPolicy`）：
+
+| 策略 | 谁可以私聊机器人 |
+|------|------------------|
+| `owner` | 仅所有者（默认） |
+| `allowlist` | 所有者和 `dmAllowFrom` 中的用户 |
+| `open` | 任何人 |
+
+**群聊**（`groupPolicy`）：
+
+| 策略 | 机器人在哪些群里工作 |
+|------|----------------------|
+| `allowlist` | 仅已配置的群（默认） |
+| `open` | 任何群 |
+| `disabled` | 不在任何群工作，所有者也不例外 |
+
+最简单的改法是直接告诉 Agent，例如“把 @alice 加到 Telegram 白名单”或“把这个群设为 smart 群”。
 
 ## 群聊
 
-你可以将 Zylos 加入 Telegram 群聊：
+**把机器人拉进群：**
 
-1. 将 Bot 加入群组
-2. 默认情况下，Bot 在被 **@提及** 时响应
-3. 通过管理 CLI 配置每个群组的行为
+- 由**所有者**拉进群时，群会自动完成配置，但只对所有者开放。机器人进群时不会发言。需要让其他成员使用时，告诉 Agent 放开即可。
+- 由**其他人**拉进群时，群不会被配置。所有者会收到一条私信，里面附有添加该群的命令。
 
-群组模式：
-- `mention` -- 只在被 @提及时响应（默认）
-- `smart` -- 响应 @提及及上下文相关的消息
+**群模式：**
+
+- `mention`：只有被 @ 时才回复
+- `smart`：接收群里的所有消息，不需要 @
+
+**smart 群需要先处理 Telegram 的群隐私模式。** 机器人默认开启群隐私模式，此时 Telegram 不会把群里的普通消息发给它。二选一：
+
+- 在 @BotFather 中发送 `/setprivacy`，选择你的机器人并关闭隐私模式。如果机器人已经在群里，要把它移出群再重新拉进来，修改才会生效。
+- 把机器人设为群管理员。管理员机器人能收到所有消息。
+
+所有者用文字消息 @ 机器人时，即使在未配置的群里机器人也会回复，除非 `groupPolicy` 为 `disabled`。
+
+**论坛话题：** 在开启论坛的群里，每个话题都有独立的会话，不同话题里的工作互不干扰。普通群和论坛的 General 区各自算作一个对话。详见[会话](/zh/docs/architecture/sessions)。
+
+## 管理命令
+
+你让 Agent 修改访问权限时，它调用的是组件自带的管理命令。你也可以自己运行：
+
+```bash
+ADM="node ~/zylos/.claude/skills/telegram/src/admin.js"
+
+$ADM show                                      # 查看完整配置
+$ADM show-owner                                # 查看当前所有者
+$ADM set-dm-policy <open|allowlist|owner>      # 私聊策略
+$ADM add-dm-allow <chat_id_or_username>        # 允许某用户私聊
+$ADM remove-dm-allow <chat_id_or_username>
+$ADM list-groups
+$ADM add-group <chat_id> <name> [mention|smart]
+$ADM remove-group <chat_id>
+$ADM set-group-policy <disabled|allowlist|open>
+$ADM set-group-mode <chat_id> <mention|smart>
+$ADM set-group-allowfrom <chat_id> <id1,id2>   # 某个群内允许的发送者
+$ADM help                                      # 全部命令
+```
+
+修改后重启服务：
+
+```bash
+pm2 restart zylos-telegram
+```
+
+策略值必须小写，区分大小写。群的 `allowFrom` 列表只匹配 Telegram 的数字用户 ID，写成 `@username` 永远匹配不上。Agent 可以从该群的消息日志里查出成员的数字 ID。
 
 ## 故障排查
 
-### Bot 不响应
-- 检查服务是否运行：`pm2 status zylos-telegram`
+**机器人不回复**
+
+- 检查服务：`pm2 status zylos-telegram`
 - 查看日志：`pm2 logs zylos-telegram --lines 50`
-- 验证 `~/zylos/.env` 中的 Bot Token
+- 确认 `~/zylos/.env` 中设置了 `TELEGRAM_BOT_TOKEN`
+- 确认你是所有者，或当前策略允许你访问：`node ~/zylos/.claude/skills/telegram/src/admin.js show`
 
-### "Unauthorized" 错误
-- Bot Token 可能已被撤销。通过 BotFather 生成新 Token 并更新 `~/zylos/.env`
+**Token 被撤销或重新生成**
 
-### 需要代理
-- 如果你的服务器需要通过代理进行出站 HTTPS 连接，在 `~/zylos/.env` 中设置 `HTTPS_PROXY`
+更新 `~/zylos/.env` 中的 `TELEGRAM_BOT_TOKEN`，然后运行 `pm2 restart zylos-telegram`。
 
-## 配置参考
+**所在网络无法访问 Telegram**
 
-| 配置项 | 位置 | 说明 |
-|---------|----------|-------------|
-| `TELEGRAM_BOT_TOKEN` | `~/zylos/.env` | 来自 BotFather 的 Bot Token |
-| `dmPolicy` | `config.json` | 私信访问策略：`owner`、`allowlist`、`open` |
-| `groupPolicy` | `config.json` | 群组访问策略 |
-| 配置文件 | `~/zylos/components/telegram/config.json` | 完整运行时配置 |
-| PM2 服务 | `zylos-telegram` | PM2 命令中使用的服务名称 |
+在 `~/zylos/.env` 中加入代理，然后重启服务：
+
+```bash
+TELEGRAM_PROXY_URL=http://your-proxy-host:port
+```
+
+## 参考
+
+| 项目 | 位置 |
+|------|------|
+| `TELEGRAM_BOT_TOKEN` | `~/zylos/.env`。BotFather 提供的机器人 Token（必填） |
+| `TELEGRAM_PROXY_URL` | `~/zylos/.env`。访问 Telegram API 的代理（可选） |
+| 配置 | `~/zylos/components/telegram/config.json`：`dmPolicy`、`dmAllowFrom`、`groupPolicy`、`groups` |
+| 群聊上下文 | `config.json` 中的 `message.context_messages`（默认 `5`），或每个群单独的 `historyLimit` |
+| 消息日志 | `~/zylos/components/telegram/logs/` |
+| 下载的媒体 | `~/zylos/components/telegram/media/` |
+| 服务 | PM2 `zylos-telegram` |
+| 源码 | [zylos-ai/zylos-telegram](https://github.com/zylos-ai/zylos-telegram) |

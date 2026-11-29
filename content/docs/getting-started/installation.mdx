@@ -1,109 +1,177 @@
 ---
 title: Installation
-description: Install Zylos with a single command.
+description: Install Zylos with one command, check that it works, and upgrade it later.
 ---
 
-## Requirements
+## Before you start
 
-- **Linux or macOS** -- Ubuntu 22.04+, Debian 12+, RHEL, or macOS. 2+ cores, 4+ GB RAM, 20+ GB disk.
-- **Node.js 20.20+** -- The installer will install it via nvm if missing.
-- **Claude subscription** or **Anthropic API key** -- [Get one here](https://console.anthropic.com).
+You need:
+
+- **A Linux server or a Mac** on x64 or arm64. On Linux, the installer uses `apt-get`, `dnf` or `yum` and needs root or `sudo`. On macOS it needs [Homebrew](https://brew.sh).
+- **An account for one AI runtime.** By default Zylos uses Claude Code with a [Claude](https://claude.ai) subscription or an Anthropic API key. Codex (OpenAI) and Antigravity (Gemini API key) are alternatives; see [AI runtimes](/docs/getting-started/runtimes).
+- **A trusted environment.** The agent runs with full access as your user. Anyone who can reach the machine or talk to the agent can make it run commands.
+
+The installer adds what is missing: curl, git, tmux (3.2a or later is required), Node.js and the `zylos` CLI. If Node.js is missing, it installs Node.js 24 through [nvm](https://github.com/nvm-sh/nvm). Zylos requires Node.js 20.20.0 or later. The installer only replaces Node.js older than 20, so if you already have an earlier 20.x release, upgrade it first. If you manage Node.js yourself, keep one stable version: globally installed npm packages, including Zylos, belong to the Node.js version that installed them.
 
 ## Install
-
-One command handles everything — dependencies, CLI, and setup wizard:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/install.sh | bash
 ```
 
-The wizard will ask for your authentication method, domain (optional), and timezone. Once complete, all services start automatically.
+The script:
 
-Prefer to install manually?
+1. Finds the latest stable release on [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases).
+2. Shows a security notice and asks you to confirm.
+3. Installs the missing prerequisites and the `zylos` CLI.
+4. Runs `zylos init`, which asks which runtime to use and how to sign in, installs the runtime CLI, creates `~/zylos/` with memory, skills and services, starts the background services and launches your agent.
 
-```bash
-npm install -g --install-links https://github.com/zylos-ai/zylos-core
-zylos init
-```
+At the end, `zylos init` prints the **Dashboard address and a new Dashboard password**. The password is shown only once, so save it now. If you lose it, run `zylos dashboard reset-password`.
 
-## Verify
+To use `zylos` in the same terminal, run the `source` command the installer prints (for example `source ~/.bashrc`), or open a new terminal.
 
-```bash
-zylos doctor
-```
+`zylos init` is safe to run again on a complete installation: it fills in what is missing and keeps what is already set up. If a previous installation stopped halfway, init asks whether to **Continue** or **Start fresh**. Continue keeps everything. Start fresh deletes the managed directories (skills, configuration, installed components and their data) and keeps memory, logs, `.env`, `CLAUDE.md` and your other files. Choose Continue unless you want to lose your components' data.
 
-Checks system dependencies, Claude authentication, and service status. Auto-fixes issues when possible.
+Next: [First steps](/docs/getting-started/first-steps).
 
-## Talk to Your Agent
-
-Start chatting right now:
+## Check that it worked
 
 ```bash
-zylos shell
+zylos status
 ```
 
-The [Web Console](/docs/channels/web-console) is also built in — access it via your domain or `http://localhost:3456`.
+Under **Services (PM2)**, these four core services must be `online`: `scheduler`, `c4-dispatcher`, `activity-monitor` and `zylos-dashboard`. `caddy` is optional.
 
-Need more channels? See [all available channels](/docs/channels), then:
+Then check that Dashboard's login page loads at the address you set up:
+
+- **With a domain (Caddy):** open `https://<your-domain>/dashboard/` (or `http://<your-domain>/dashboard/` if you chose plain HTTP with `--no-https`), or `http://<address>:3800/dashboard/` for a local or private address. Check this URL even if init printed a different one: if the Caddy route could not be registered, init still finishes and prints the local address instead.
+- **Local only (no Caddy):** on the machine itself, with the default port:
 
 ```bash
-zylos add <channel-name>
+curl --fail --location http://127.0.0.1:3470/
 ```
 
----
+If something looks wrong, run `zylos doctor`. It diagnoses the installation and repairs what it can. `zylos doctor --check` skips the AI-assisted repair, but it still tightens the permissions of `~/zylos/.env` if other users can read it.
 
-## Advanced Options
+## Non-interactive install
 
-### Non-interactive mode
-
-For CI/CD or headless servers — pass flags to skip all prompts:
+For servers without a terminal, CI or scripted setups, pass flags to the install script. It forwards them to `zylos init`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/install.sh | bash -s -- \
-  -y --setup-token sk-ant-oat01-xxx --domain agent.example.com --https
+  -y \
+  --setup-token <claude-setup-token> \
+  --timezone Asia/Singapore \
+  --domain agent.example.com \
+  --https
 ```
 
-| Flag | Description |
-|------|-------------|
-| -y | Non-interactive mode |
-| --setup-token | Claude setup token |
-| --api-key | Anthropic API key |
-| --domain | Domain for HTTPS |
-| --timezone | IANA timezone |
-| --https / --no-https | Enable or disable HTTPS |
-| --caddy / --no-caddy | Install or skip Caddy |
-| --web-password | Web console password |
-| --no-init | Install CLI only, skip setup |
-| --branch | Install from a specific branch |
-| -q | Quiet output |
+Without a terminal (for example in a Docker container or a CI runner), the script and `zylos init` both run without prompts. When a terminal exists, `curl | bash` is interactive: pass `-y` to skip the script's security confirmation and init's questions. `CI=true` and `NONINTERACTIVE=1` only make `zylos init` non-interactive; they do not skip the script's confirmation, so pass `-y` as well.
 
-Run `zylos init --help` for the full list. Also activates automatically when no TTY is available, `CI=true`, or `NONINTERACTIVE=1` is set.
+| Flag | Meaning | Default |
+|---|---|---|
+| `-y`, `--yes` | Skip all prompts | Auto-detected |
+| `-q`, `--quiet` | Minimal output | Off |
+| `--runtime <name>` | AI runtime: `claude`, `codex` or `agy` | `claude` |
+| `--setup-token <token>` | Claude setup token (starts with `sk-ant-oat`) | |
+| `--api-key <key>` | Claude API key, sent as `x-api-key` | |
+| `--codex-api-key <key>` | API key for Codex | |
+| `--base-url <url>` | Custom API base URL for Claude Code | |
+| `--codex-base-url <url>` | Custom API base URL for Codex | |
+| `--timezone <tz>` | IANA time zone, for example `Asia/Singapore` or `Europe/London` | System default |
+| `--domain <domain>` | Domain for the Caddy web server, for example `agent.example.com` | None |
+| `--https` / `--no-https` | Enable or disable HTTPS | HTTPS for a public domain; a local or private address (for example `localhost` or a private IP address) always uses HTTP on port 3800 |
+| `--caddy` / `--no-caddy` | Install or skip Caddy | Set up when a domain is given; without a domain Caddy is skipped (`--caddy` then installs only the binary) |
+| `--session-mode <mode>` | `multi` (one session per conversation) or `single` (one shared session) | `multi` |
+| `--no-init` | Install the CLI and dependencies only; run `zylos init` later | |
+| `--branch <name>` | Install from a branch instead of the latest release (for testing) | |
 
-### Docker
+`--setup-token` and `--api-key` are mutually exclusive. Flag values are visible in process listings, so on shared machines prefer environment variables:
+
+| Environment variable | Same as |
+|---|---|
+| `ZYLOS_RUNTIME` | `--runtime` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | `--setup-token` |
+| `ANTHROPIC_API_KEY` | `--api-key` |
+| `ANTHROPIC_BASE_URL` | `--base-url` |
+| `OPENAI_API_KEY` | `--codex-api-key` |
+| `OPENAI_BASE_URL` | `--codex-base-url` |
+| `ZYLOS_DOMAIN` | `--domain` |
+| `ZYLOS_PROTOCOL` (`https` or `http`) | `--https` / `--no-https` |
+
+A flag wins over an environment variable, which wins over a value already saved in `~/zylos/.env`. Exception: environment variables do not replace Claude credentials already saved in `.env`. Run `zylos init --help` for every option, including `--auth-token` for Claude-compatible endpoints that use Bearer authentication.
+
+Exit codes of `zylos init` when you run it directly: `0` success, `1` fatal error (for example an invalid token), `2` partial success (for example Caddy failed to download but everything else worked). The install script does not pass these on: it can exit with `0` even when init failed. In automation, install with `--no-init`, then run `zylos init` yourself (in a new shell, or after the `source` command the script prints) and check its exit code. A `0` from init does not prove everything is running (for example a service may not have started, or the Dashboard route failed), so also run the checks in [Check that it worked](#check-that-it-worked): the core services online in `zylos status`, and the Dashboard login page loading at the address you set up.
+
+If you run Zylos in CI, Kubernetes or another shared environment, also provide `GITHUB_TOKEN` so that `zylos add` and `zylos upgrade` use an authenticated GitHub API quota.
+
+## Manual install
+
+If Node.js 20.20.0 or later is already installed, you can install a release with npm. Pick the latest release on [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases) that is not marked **Pre-release**, and replace `vX.Y.Z` with its tag:
+
+```bash
+npm install -g --install-links 'https://github.com/zylos-ai/zylos-core#vX.Y.Z'
+zylos init
+```
+
+Use this only for a first install. To upgrade, use `zylos upgrade --self` (below).
+
+## Docker
 
 ```bash
 docker run -d --name zylos \
   -e CLAUDE_CODE_OAUTH_TOKEN=YOUR_TOKEN_HERE \
-  -p 3456:3456 \
+  -p 3470:3470 \
   -v zylos-data:/home/zylos/zylos \
   -v claude-config:/home/zylos/.claude \
   ghcr.io/zylos-ai/zylos-core:latest
 ```
 
-See the [Docker Deployment Guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/docker.md) for Docker Compose, environment variables, and NAS setup.
+The container needs Docker 24 or later and either `CLAUDE_CODE_OAUTH_TOKEN` (Claude subscription) or `ANTHROPIC_API_KEY`. The `latest` image tracks the newest stable release.
 
-### Windows / ChromeOS / unsupported platforms
+Container startup never prints the Dashboard password. After the container starts, create one in your terminal:
 
-Use Claude Code's SSH feature to install on a remote Linux machine:
+```bash
+docker exec -it zylos zylos dashboard reset-password
+```
+
+Then open `http://localhost:3470/` and sign in. You can also chat from the terminal with `docker exec -it zylos zylos shell`.
+
+Back up the `zylos-data` volume: it holds the agent's configuration, memory and workspace. The [Docker deployment guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/docker.md) covers Docker Compose, environment variables, Synology NAS and updating the container.
+
+## Windows, ChromeOS and other platforms
+
+The installer supports Linux and macOS only. From any computer that runs Claude Code, you can install Zylos on a remote Linux or macOS machine over SSH:
 
 ```bash
 claude --ssh user@your-linux-server
-# Then ask Claude to install Zylos, or run the installer directly
 ```
 
-### Uninstall
+Claude now runs on the remote machine. Ask it to "Install Zylos on this machine", or run the install command above in that session.
+
+## Upgrading
+
+Check for a newer version, then upgrade:
 
 ```bash
-zylos uninstall --self          # Interactive removal
-zylos uninstall --self --force  # Skip prompts
+zylos upgrade --self --check
+zylos upgrade --self
 ```
+
+- By default, `zylos upgrade --self` stays within your installed major version. To move to a new major version, name the release: `zylos upgrade --self --version 1.0.0`. Downgrades are refused.
+- Upgrades start from 0.9.3 or later. An older installation first runs `zylos upgrade --self --branch release/0.9.3`, checks `zylos --version`, then runs the upgrade again.
+- Do not upgrade an installed machine with `npm install -g`. That updates the package but skips the service, dependency and data steps. If you already did, run `zylos init` to finish the setup.
+
+After upgrading, run the same checks as after installing: `zylos status` shows the four core services online, and the Dashboard login page loads. The [self-upgrade and recovery guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md) explains backups, recovery and limits.
+
+For Docker, pull the new image and recreate the container (`docker compose pull && docker compose up -d` with Compose).
+
+## Uninstall
+
+```bash
+zylos uninstall --self
+```
+
+This stops all services, removes the `zylos` package and cleans the PATH entries it added. It offers to remove PM2, the Claude CLI and the Codex CLI, then asks whether to delete `~/zylos/`. The default answer is No, which keeps your memory, configuration and workspace in `~/zylos/`. Node.js and nvm are left in place.
+
+`zylos uninstall --self --force` asks nothing and **permanently deletes `~/zylos/`**, including memory, configuration and workspace. This cannot be undone. Back up `~/zylos/` first, or run without `--force` and answer No.

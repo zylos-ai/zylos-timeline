@@ -1,48 +1,129 @@
 ---
 title: 故障排查
-description: 常见问题及解决方法。
+description: 如何诊断 Zylos 服务器、升级后要检查什么，以及常见问题的解决办法。
 ---
 
-大多数问题可以通过在对话中告诉 Zylos 来解决。如果 Zylos 本身无法访问，运行 `zylos doctor` 进行自动修复。
+**先告诉 Agent。** 只要还有任何一个渠道能用，就在 Dashboard 的 Origin 对话或那个渠道里描述问题。Agent 可以自己查看日志、重启服务、修复配置。下面的步骤适用于你想自己检查，或者联系不上 Agent 的情况。
 
-## Zylos 无响应
+## 第一步检查
 
-| 症状 | 原因 | 解决方法 |
-|---------|-------|------------|
-| 无回复，服务运行中 | 有长时间任务或正在进行上下文轮转 | 等待几分钟 |
-| 活动监控器在重启 | Agent 崩溃 | 自动恢复中——等待即可 |
-| 服务已停止 | PM2 进程列表丢失 | `zylos start` |
+```bash
+zylos status          # Agent 状态、PM2 服务、剩余磁盘空间
+zylos doctor          # 诊断并修复
+```
+
+`zylos doctor` 会检查系统、AI 运行时及其认证、各项服务、渠道和可用更新。发现问题时，如果当前运行时是已登录的 Claude Code，它会交给 Claude Code 去修复，然后再检查一遍；其他运行时下只给出手动修复提示。用 `zylos doctor --check` 可以跳过 AI 辅助修复，但如果 `~/zylos/.env` 能被其他用户读取，它仍会收紧该文件的权限。
+
+## 日志在哪里
+
+| 日志 | 查看方式 |
+|------|----------|
+| 活动监控（Agent 状态、重启记录） | `zylos logs activity`（`~/zylos/activity-log.txt`） |
+| 调度器 | `zylos logs scheduler`（`~/zylos/scheduler-log.txt`） |
+| Web 访问 | `zylos logs caddy`（`~/zylos/http/caddy-access.log`） |
+| 所有 PM2 服务 | `zylos logs pm2`，或 `pm2 logs <service> --lines 50` |
+| 某个组件 | `pm2 logs zylos-<name> --lines 50`，以及 `~/zylos/components/<name>/logs/` |
+| 发给用户的状态提示 | `~/zylos/activity-monitor/status-notices.log` |
+
+要直接观察 Agent，运行 `zylos attach`（按 Ctrl+B 再按 D 退出）。
+
+## 升级 Zylos 之后
+
+运行 `zylos upgrade --self` 之后，或者对任何一次升级心里没底时，按以下步骤检查。
+
+1. **核心服务。** `zylos status` 必须显示四个核心服务全部 `online`：`scheduler`、`c4-dispatcher`、`activity-monitor` 和 `zylos-dashboard`。`caddy` 是可选的。
+2. **数据库版本。** 对于 1.0，调度器数据库必须输出 `3`（需要安装 SQLite 命令行工具）：
+
+   ```bash
+   sqlite3 -readonly "${ZYLOS_DIR:-$HOME/zylos}/scheduler/scheduler.db" 'PRAGMA user_version;'
+   ```
+
+3. **Dashboard。** 打开 Dashboard 地址，确认登录页能正常加载。在服务器上使用默认端口时：
+
+   ```bash
+   curl --fail --location http://127.0.0.1:3470/
+   ```
+
+如果某个服务不在线，运行 `pm2 restart <name>`，再用 `zylos status` 确认。如果升级输出提示 Dashboard 处于降级（degraded）状态，按输出中给出的下一步操作处理。如果你是用 `npm install -g` 而不是 `zylos upgrade --self` 升级的，请先运行 `zylos init` 完成设置，再重复上面的检查。
+
+升级命令和升级中断的处理，见[管理组件](/zh/docs/components/managing-components#升级-zylos-本身)。
+
+## Agent 不回复
+
+1. 运行 `zylos status`，确认核心服务在线，并查看 Agent 的状态。
+2. 如果收到了“运行时不可用”之类的状态提示，通常是 AI 服务商那边的认证或额度问题。检查运行时的登录状态，见[运行时](/zh/docs/getting-started/runtimes)。
+3. 运行 `zylos doctor`，它会检查运行时认证和各项服务。
+4. 运行 `zylos attach` 看看 Agent 正在做什么：它可能在处理一个耗时较长的任务，或者正在开启新会话。
+
+活动监控会自动重启停止或崩溃的 Agent，所以短暂的沉默往往会自行恢复。
+
+## 重启服务器后所有服务都不见了
+
+如果 `zylos status` 显示没有任何服务，启动它们：
+
+```bash
+zylos start
+```
+
+## 忘记 Dashboard 密码
+
+在服务器上：
+
+```bash
+zylos dashboard reset-password
+```
+
+在 Docker 中：
+
+```bash
+docker exec -it zylos zylos dashboard reset-password
+```
+
+新密码只显示一次，所有已登录的会话都会失效。如果命令提示无法确认服务状态，先重启 Dashboard（`pm2 restart zylos-dashboard`），再运行一次。
+
+## Dashboard 打不开
+
+- 检查服务：`pm2 status zylos-dashboard`，以及 `pm2 logs zylos-dashboard --lines 50`。
+- 在本机检查：`curl --fail --location http://127.0.0.1:3470/`（如果改过端口，换成你的端口）。
+- 如果本机能访问、通过域名不行，检查 Caddy，见 [HTTP 服务](/zh/docs/operations/http-service#故障排查)。
+
+## 安装或升级组件失败
+
+- **GitHub 访问频率限制。** `zylos add` 和 `zylos upgrade` 需要读取 GitHub。在共享网络、CI 或 Kubernetes 环境中，请在 `GITHUB_TOKEN`（或 `GH_TOKEN`，或通过 `gh` 登录）中提供一个只读 Token。
+- **网络。** 确认服务器能访问 GitHub 和 npm 仓库。
+- **Node.js。** Zylos 需要 Node.js 20.20.0 或更高版本。请固定使用一个稳定版本；全局安装的 npm 包与安装它们时的 Node.js 版本绑定。
+- **已经安装。** 如果 `zylos add` 提示组件或其目录已存在，请改用 `zylos upgrade <name>`。
+- **升级失败。** 多数步骤失败时组件会回滚，但回滚本身也可能失败，而路由或钩子出问题只会报告为已跳过。查看报告的各个步骤，排除原因后重试。详见 [管理组件](/zh/docs/components/managing-components)。
+
+## 核心升级中止
+
+- **`DASHBOARD_STILL_INSTALLED`**：0.9.x 的独立 Dashboard 组件还在。运行 `zylos uninstall dashboard --yes`（保留数据），然后重新升级。
+- **升级被中断**：运行 `zylos recovery status`，根据记录的阶段选择下一步：已记录截止点时用 `zylos upgrade --resume-finalize`，否则用 `zylos recovery resume`；状态不明确或升级仍在运行时，按恢复指南处理。见[管理组件](/zh/docs/components/managing-components#核心升级中断时)。
+- **下次升级时 npm 报 `ENOTEMPTY`**：被中断的安装在软件包旁边留下了一份残留副本。恢复程序能删除时会自动删除，否则会报告它的路径；检查该目录并删除后再升级。
 
 ## 渠道问题
 
-### Telegram
+各渠道指南都有自己的故障排查部分：
 
-- **Token 过期** -- 通过 BotFather 重新生成并更新 Token
-- **用户被策略拦截** -- 修改私信策略，或将用户加入白名单
-- **API 在你所在地区被屏蔽** -- 配置 HTTPS 代理
+- [Telegram](/zh/docs/channels/telegram#故障排查)
+- [Lark](/zh/docs/channels/lark#故障排查)
 
-### Lark
+无论哪个渠道，都可以先从 `pm2 status zylos-<name>` 和 `pm2 logs zylos-<name> --lines 50` 查起。
 
-- **未配置 HTTPS** -- Lark 要求 HTTPS；在 `zylos init` 时设置域名
-- **Token 不匹配** -- 检查 Lark 开发者控制台与 Zylos 中的 Verification Token 是否一致
-- **应用未发布** -- 在 Lark 开发者控制台中审批并发布应用
+## 日志越来越大
 
-### Web 控制台
+Zylos 会在 `zylos init` 和 `zylos upgrade --self` 时安装 PM2 模块 `pm2-logrotate`。如果安装失败（例如没有网络），命令会打印一条警告，附上稍后要运行的命令。查看该模块及其设置：
 
-- **无法连接** -- 检查防火墙是否开放对应端口，以及 Caddy 是否正在运行
+```bash
+pm2 conf pm2-logrotate
+```
 
-## 组件
+## 定时任务或日志的时间不对
 
-- **升级后出现问题** -- Zylos 可以诊断和恢复；如无法访问，`zylos doctor` 会检查服务健康状态
-- **安装失败** -- 通常是访问 GitHub 的网络问题，或 Node.js 版本低于 20
+实例时区是 `~/zylos/.env` 中的 `TZ`。可以在 Dashboard 设置中修改，或参见[配置](/zh/docs/components/configuration#环境文件zylosenv)。
 
-## HTTPS
+## 仍然无法解决
 
-- **证书错误** -- 确认 DNS A 记录指向你的服务器 IP，且端口 80 可供 Let's Encrypt 访问
-- **端口冲突** -- 停止占用端口 80/443 的其他 Web 服务器
-
-## 仍然卡住？
-
-1. 运行 `zylos doctor`
-2. 查看 [GitHub Issues](https://github.com/zylos-ai/zylos-core/issues)
-3. 提交新 Issue，附上 `zylos --version` 输出和问题描述
+1. 运行 `zylos doctor --check`，并记下 `zylos --version` 的输出。
+2. 搜索 [GitHub issues](https://github.com/zylos-ai/zylos-core/issues)，或到 [Discord](https://discord.gg/GS2J39EGff) 提问。
+3. 提交新 issue，写明版本、预期结果、实际情况和相关日志。提交前请删掉其中的 Token 和密钥。

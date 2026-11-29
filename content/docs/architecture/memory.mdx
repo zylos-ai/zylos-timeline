@@ -1,110 +1,106 @@
 ---
-title: Memory System
-description: How Zylos maintains persistent memory across sessions using a tiered, file-based architecture.
+title: Memory
+description: What your agent remembers, where it is stored, how it is loaded into each session and how it is kept up to date.
 ---
 
-Zylos uses a tiered, file-based memory system that gives the AI persistent knowledge across sessions. Inspired by cognitive science, different types of information are stored at different levels -- from always-present identity to on-demand reference material.
+An AI runtime forgets everything when its session ends. Zylos keeps the agent's memory in plain Markdown files under `~/zylos/memory/`, which every session reads and which a nightly process keeps current. Because they are ordinary files, you can read and edit them yourself, in Dashboard or in any editor, and they are committed to a local git history every night.
 
-## Why File-Based Memory?
+## What is stored where
 
-Traditional AI assistants forget everything when a session ends. Zylos solves this with plain markdown files that Claude reads at session start and updates during operation. Files are simple, auditable, and version-controlled with daily git commits.
-
-## Memory Tiers
+A new install starts with this layout. Directories such as `projects/`, `decisions/` and `session-groups/` fill in as the agent works.
 
 ```
 ~/zylos/memory/
-├── identity.md              # Who I am (always loaded)
-├── state.md                 # What I'm working on (always loaded)
-├── references.md            # Where to find things (always loaded)
+├── identity.md                 # Who the agent is: personality, principles, style
+├── references.md               # Owner and platform identities, trust boundaries, index of everything else
 ├── users/
-│   └── <id>/profile.md      # Per-user preferences (on demand)
+│   └── <id>/profile.md         # One profile per person the agent works with
 ├── reference/
-│   ├── decisions.md         # Key decisions with rationale
-│   ├── projects.md          # Active/planned projects
-│   ├── preferences.md       # Shared team preferences
-│   └── ideas.md             # Uncommitted plans
-├── sessions/
-│   ├── current.md           # Today's session log
-│   └── YYYY-MM-DD.md        # Past session logs
-└── archive/                 # Cold storage
+│   ├── projects/INDEX.md       # Index of project pages, one page per project
+│   ├── decisions/INDEX.md      # Index of decision pages, one page per topic
+│   ├── preferences.md          # Shared conventions that apply to everyone
+│   └── ideas.md                # Plans and ideas not yet committed to
+├── sessions/YYYY-MM-DD.md      # Daily diary written by the nightly process
+├── session-groups/<group>/     # Per-conversation files (multi-session mode)
+│   ├── handoff.md              #   unfinished work for the next session
+│   └── rules.md                #   rules for this conversation only
+└── archive/                    # Cold storage for superseded material
 ```
 
-### Always-Loaded Tiers
+| Content | Read when |
+|---|---|
+| `identity.md`, `references.md` | At the start of every session |
+| Your conversation's `rules.md` | At the start of every session in that conversation |
+| User profiles | When the agent talks with that person |
+| Project and decision pages | When starting or resuming work, or before a deliberate choice; the agent reads the index first, then only the relevant pages |
+| Preferences, ideas | When following a convention or exploring an idea |
+| Daily diary | When recalling recent events |
+| Handoff | When resuming work; see [Sessions](/docs/architecture/sessions#handoff-carrying-work-across-sessions) |
+| Archive | When looking for history |
 
-These files are injected into every session via hooks. They're kept intentionally lean to minimize context usage.
+Only a small amount is loaded automatically, so a session starts quickly and keeps its context window for the work. Everything else is read on demand, guided by the index in `references.md`.
 
-| File | Purpose | Budget |
-|------|---------|--------|
-| `identity.md` | Bot personality, principles, digital assets | ~50 lines |
-| `state.md` | Current focus, in-progress work, pending tasks | < 4KB |
-| `references.md` | Pointers to config files, key paths, active IDs | ~40 lines |
+## What a session loads at startup
 
-### On-Demand Tiers
+Each new session (including after a context reset) receives five core startup blocks in this order (installed components may add more):
 
-Loaded when Claude needs them -- a file read is cheaper than a wrong assumption.
+1. **Identity**: `memory/identity.md`.
+2. **Standing instructions**: every `*.md` file in `~/zylos/custom-hooks/session-start/`, in filename order, followed by the current conversation's `rules.md`.
+3. **References**: `memory/references.md`.
+4. **Recent conversation**: this conversation's messages since its last handoff (or a short recent tail).
+5. **Onboarding**: only on a fresh install, until onboarding is complete.
 
-| File | Purpose | Trigger |
-|------|---------|---------|
-| `users/<id>/profile.md` | User-specific preferences and context | Interacting with a user |
-| `reference/decisions.md` | Committed choices that close alternatives | Making a decision |
-| `reference/projects.md` | Scoped work efforts with status | Starting/resuming work |
-| `reference/preferences.md` | Standing team-wide instructions | Following a convention |
-| `reference/ideas.md` | Uncommitted proposals and explorations | Exploring ideas |
-| `sessions/current.md` | Today's event log | Recalling recent events |
-| `archive/` | Historical data moved from active files | Searching for old info |
+Each block has a budget of about 10,000 characters (about 2,200 tokens). `identity.md` and `references.md` must each fit in one block, so keep them lean and move detail into indexed pages under `reference/`. To check sizes:
 
-## How Memory Updates Work
+```bash
+node ~/zylos/.claude/skills/zylos-memory/scripts/memory-status.js
+```
 
-### During Normal Operation
+It reports `WARN` and `OVER` for files approaching or exceeding their budget.
 
-When Claude learns something important during a conversation, it writes directly to the appropriate memory file. For example:
+## How memory is updated
 
-- A user says "always use bun instead of npm" → write to `reference/preferences.md`
-- A decision is made to use ESM-only → write to `reference/decisions.md`
-- A new project starts → write to `reference/projects.md`
+**During a conversation.** When you ask the agent to remember something, record a rule or change how it behaves, it writes the change right away: a global rule into `~/zylos/ZYLOS.md`, a rule for the current conversation into that conversation's `rules.md`, a preference into `preferences.md`, and so on. Rules proposed by anyone other than the owner are forwarded to the owner for approval first.
 
-### Memory Sync
+**Every night: memory dreaming.** At 02:00 (instance time zone) the activity monitor starts a separate process that reads the day's delivered conversations from every session and:
 
-Memory Sync is an automated process that reviews recent conversations and extracts structured information. It runs as a background task, triggered when unsummarized conversations exceed a threshold.
+- updates project and decision pages,
+- writes the diary for the previous day to `memory/sessions/<date>.md`,
+- records corrections to the agent's behavior and, when the same kind of correction recurs, proposes a rule or personality change,
+- records the owner's working principles in `memory/users/<owner-id>/thinking-patterns.md`.
 
-The sync flow:
+Proposed rule or personality changes are sent to Origin, which asks the owner for approval before applying them. The owner also gets a short summary when dreaming detects a change. Live sessions keep working while dreaming runs. If the machine was off at 02:00, dreaming catches up later the same day.
 
-1. **Rotate** session log if the day has changed
-2. **Fetch** unsummarized conversations from the C4 database
-3. **Read** all memory files for current context
-4. **Extract and classify** updates from conversations into the correct files
-5. **Write** memory updates
-6. **Checkpoint** the sync boundary in C4 so conversations aren't processed twice
+**Every week: tidy.** After a successful dream on the tidy day (Sunday by default), the process looks for duplicate pages, reviews active pages unchanged for more than 30 days, archives completed and abandoned pages older than 30 days, and condenses pages larger than 24 KiB. The original of a condensed page is saved in the archive.
 
-### Classification Rules
+**Every night: snapshot.** At 03:00 the `memory/` directory is committed to a local git repository. Files over 50 MB are left out. Nothing is pushed anywhere.
 
-Each piece of information goes to a specific file:
+### Memory settings
 
-| Information Type | Destination | Example |
-|-----------------|-------------|---------|
-| Committed choice that closes alternatives | `reference/decisions.md` | "We'll use ESM-only for all code" |
-| Scoped work effort with status | `reference/projects.md` | "Docker support -- started, in PR review" |
-| Standing team-wide instruction | `reference/preferences.md` | "PR reviews should focus on issues, not praise" |
-| Uncommitted proposal | `reference/ideas.md` | "Maybe add Notion as a channel" |
-| User-specific preference | `users/<id>/profile.md` | "This user prefers Chinese responses" |
-| Active work and tasks | `state.md` | "Currently working on docs Phase 2" |
-| Today's events | `sessions/current.md` | "Reviewed PR #294, found upgrade bug" |
+| Setting | Command | Default |
+|---|---|---|
+| Hour dreaming starts | `zylos config set memory_dream_hour <0-23>` | `2` |
+| Weekly tidy day (0 = Sunday) | `zylos config set memory_tidy_weekday <0-6>` | `0` |
+| Model used for dreaming | `zylos config set memory_dream_model <model>` | The runtime's default |
+| Reasoning effort for dreaming (no effect on Antigravity) | `zylos config set memory_dream_effort <effort>` | The runtime's default |
+| Apply rule changes without owner approval | `zylos config set memory_dream_skip_owner_approval true` | Off |
 
-## Multi-User Support
+Use an early-morning hour for dreaming: a daytime hour can put messages from two calendar days into one diary. The model and effort are saved per runtime; `zylos config unset memory_dream_model` restores the default. Dashboard settings edit the same values.
 
-Zylos serves teams. Each user gets their own profile at `memory/users/<id>/profile.md`, storing their individual preferences, communication style, and context. Bot-wide settings stay in the core memory files.
+## Instructions and rules: where to put what
 
-## Consolidation
+| You want | Put it in |
+|---|---|
+| A standing instruction for every session on this machine | `~/zylos/ZYLOS.md` (added to the agent's instructions; never overwritten by upgrades) |
+| A short machine or deployment rule injected at the very start of every session | A `.md` file in `~/zylos/custom-hooks/session-start/` |
+| A rule for one conversation only | That conversation's `memory/session-groups/<group>/rules.md` |
+| A convention the agent looks up when relevant | `memory/reference/preferences.md` |
+| Something about who the agent is | `memory/identity.md` |
 
-Memory files are periodically reviewed to prevent unbounded growth:
+Usually you just tell the agent and it writes to the right place. Every `.md` file in `custom-hooks/session-start/` costs context in every session, so keep that directory short and do not put readme files in it. A file there takes effect at the next session start; no restart is needed.
 
-- **Core files** have size budgets -- `state.md` must stay under 4KB
-- **Session logs** older than 30 days are moved to `archive/`
-- **Reference files** have no size cap but entries are reviewed by freshness
-- **User profiles** over ~1KB are summarized
+## Editing memory yourself
 
-Content is never deleted -- it's moved to `archive/` and remains recoverable from git history.
+Open the memory view in Dashboard, or edit the files directly. Keep `identity.md` and `references.md` within budget, keep one authoritative place for each fact, and prefer moving outdated material to `archive/` over deleting it. The nightly snapshot lets you recover earlier versions with git.
 
-## Daily Backup
-
-The activity monitor runs a daily local git commit of the `memory/` directory at 3:00 AM. This provides a safety net for all memory changes without requiring any external services.
+After upgrading an older install, the former `reference/projects.md` and `reference/decisions.md` are moved intact into `reference/legacy/` and are no longer updated; the agent still searches them when it needs old records.

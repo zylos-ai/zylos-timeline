@@ -1,136 +1,114 @@
 ---
 title: 通信桥
-description: C4 消息路由器，通过统一队列将所有渠道与 Claude 连接起来。
+description: C4：每条消息进入 Agent、每条回复发出去都要经过的唯一入口。
 ---
 
-通信桥（C4）是核心消息枢纽。用户与 Claude 之间的每一条消息——无论来自 Telegram、Lark、Web 控制台还是 Bot 间通信渠道——都流经 C4。
-
-## 架构
+通信桥称为 **C4**，是 Agent 与外界之间唯一的通路。每个渠道（Dashboard 对话、Telegram、Lark 以及任何已安装的渠道组件）都把收到的消息交给 C4，Agent 发出的每条回复也经 C4 送回。因为只有一个入口，所有对话都享有同样的会话机制、同样的投递规则和同样完整的记录。
 
 ```
-Telegram    ──┐
-Lark        ──┤
-Slack       ───┼──► C4 Bridge ◄──► Zylos Agent
-WhatsApp    ──┤       │
-Web Console ──┤    SQLite DB
-  ...       ──┘
+Dashboard ──┐                                     ┌──► Origin 会话
+Telegram  ──┼──► c4-receive ──► c4.db ──► c4-dispatcher ──► Telegram 群的会话
+Lark      ──┘                   (队列 + 记录)     └──► Dashboard 对话的会话
+                                                             │
+渠道 ◄── 渠道的发送脚本 ◄── c4-send ◄────────────────────────┘  (reply via)
 ```
 
-C4 提供：
-- **消息队列** -- 传入消息在投递前存入 SQLite 数据库
-- **优先级路由** -- 紧急消息（如心跳）优先于普通消息投递
-- **出向路由** -- Claude 的回复被路由到正确的渠道和端点
-- **对话历史** -- 所有消息均被记录，供记忆同步和调试使用
-- **检查点系统** -- 追踪哪些对话已被记忆同步处理
+C4 做四件事：
 
-## 核心脚本
+- **排队**：收到的消息先存入 SQLite 数据库再投递；会话启动中或忙碌时，消息在队列里安全等待。
+- **投递**：把每条消息交给拥有该对话的会话；会话休眠时先启动它。
+- **路由回复**：把回复送回正确的渠道和地址，并拒绝向属于其他对话的地址发送。
+- **记录**：双向记录每条消息。这些记录用于会话启动上下文、夜间记忆整理和 Dashboard。
 
-| 脚本 | 方向 | 用途 |
-|--------|-----------|---------|
-| `c4-receive.js` | 外部 → 队列 | 渠道调用此脚本将传入消息加入队列 |
-| `c4-dispatcher.js` | 队列 → Claude | PM2 守护进程，轮询队列并投递给 Claude |
-| `c4-send.js` | Claude → 外部 | 将出向消息路由回正确的渠道 |
-| `c4-control.js` | 系统 | 控制面，处理心跳、维护和系统任务 |
+## 收到的消息
 
-## 消息流转：入向
-
-1. 用户在 Telegram 发送消息
-2. Telegram 组件通过长轮询接收消息
-3. 调用 `c4-receive.js` 将消息连同渠道、端点和优先级一起排队
-4. `c4-dispatcher` 守护进程在 Claude 空闲时取出消息
-5. 消息作为对话轮次投递到 Claude 的 tmux 会话
-
-## 消息流转：出向
-
-1. Claude 决定回复
-2. 使用"reply via"路径中的渠道名称和端点运行 `c4-send.js`
-3. `c4-send.js` 将消息路由到对应的渠道组件
-4. 渠道组件在用户所在平台上投递消息
-
-每条传入消息都包含一个"reply via"路径，告知 Claude 如何精确响应：
+1. 渠道组件收到一条消息，调用 `c4-receive.js`，传入渠道名、对话地址（endpoint）和消息内容。
+2. C4 询问活动监控器目标运行时能否接收工作；可以的话，消息以待处理状态存入数据库。
+3. dispatcher（PM2 服务 `c4-dispatcher`）为每个会话组维护一条投递线路。需要时它会启动该组的会话，并在会话能接收输入时立即把消息输入到会话终端。
+4. 每条投递的消息末尾都带有一行 `reply via`，告诉 Agent 该如何回复：
 
 ```
-[TG DM] user said: hello
----- reply via: node ~/zylos/.claude/skills/comm-bridge/scripts/c4-send.js "telegram" "123456789"
+[TG DM] user said: hello ---- reply via: node ~/zylos/.claude/skills/comm-bridge/scripts/c4-send.js "telegram" "<chat-id>"
 ```
 
-## 数据库
+消息优先级从 1（紧急）到 3（普通，默认）。在队列里等待超过 30 分钟（默认值）的消息，投递时会附上一条说明，写明等了多久、何时收到，让 Agent 知道情况可能已经变化。
 
-C4 使用位于 `~/zylos/comm-bridge/c4.db` 的 SQLite 数据库，包含三张表：
+### Agent 暂时无法接收消息时 [#when-the-agent-cannot-take-messages]
 
-### conversations
+如果 AI 服务不可用，C4 不会让发送者石沉大海。消息如何处理取决于原因：
 
-所有消息（入向和出向）及其元数据：
-- 渠道和端点
-- 优先级
-- 状态（pending、delivered、done）
-- 时间戳和重试记录
+- **限流**：Agent 已经在处理的请求如果因限流失败，不会自动继续，所在对话会收到一条简短的状态回复，请对方稍后重新发送。而在已知处于限流状态期间新到的消息，会留在队列中，等服务恢复接收工作后再投递；这些消息不要重发，否则会多出一份，Agent 会把同一件事做两遍。以状态回复为准：只有回复里请你重新发送时才重发。
+- **认证失败或服务故障**：C4 把消息记录为失败，并向同一对话发送一条简短的状态回复；同一情况每 10 分钟最多提示一次。失败的消息不会自动重放，Agent 恢复后请重新发送。
 
-### checkpoints
+如果所有会话位置都被占满，消息会在队列中等待，并告知发送者正在排队（见[会话](/zh/docs/architecture/sessions#when-the-machine-is-full)）。
 
-标记同步边界的恢复点。当记忆同步处理完 ID 500 之前的对话时，会创建检查点，避免这些对话被重复处理。
+## 发出的消息
 
-### control_queue
+Agent 回复时执行 `reply via` 命令，消息内容从标准输入传入：
 
-系统控制消息，包含优先级、确认截止时间和状态生命周期。用于心跳、健康检查、定时任务和维护操作。
+```bash
+cat <<'EOF' | node ~/zylos/.claude/skills/comm-bridge/scripts/c4-send.js telegram "<chat-id>"
+Here is the report you asked for.
+EOF
+```
 
-## 控制队列
+发送前，C4 会询问渠道组件这个地址属于哪个会话组。如果不是正在发送的会话所在的组，发送会被拒绝（`CROSS_SESSION_OUTBOUND`），什么也不会发出或记录。正是这一点让对话彼此隔离：一个聊天里的会话不会误把消息发到另一个聊天。检查通过后，C4 记录回复并交给渠道的发送脚本完成投递。
 
-控制队列独立于普通消息，处理系统级操作：
+## 会话之间的消息 [#messages-between-sessions]
 
-| 消息类型 | 来源 | 用途 |
-|-------------|--------|---------|
-| 心跳 | 活动监控器 | 验证 Claude 是否响应 |
-| 健康检查 | 活动监控器 | 定期系统健康验证 |
-| 定时任务 | 调度器（C5） | 在任务到期时投递 |
-| 上下文检查 | 上下文监控器 | 在上下文较高时触发会话切换 |
+在多会话模式下，Agent 的各个会话可以通过**内部消息**互相沟通。会话用它向另一个对话的会话提问、把属于那边的工作交过去，或者请拥有某个地址的会话代为发送消息，包括给从未发过消息的人发第一条消息。
 
-控制消息有确认截止时间——如果 Claude 未在截止时间内确认，消息将转为 `timeout` 状态。
+```bash
+cat <<'EOF' | node ~/zylos/.claude/skills/comm-bridge/scripts/c4-send.js internal 'origin'
+The owner is asking in this chat for the release checklist you prepared this morning. Where is the file?
+EOF
+```
 
-## 健康感知接入
+对你作为用户意味着：
 
-C4 在接受新消息前检查 Claude 的健康状态：
+- 从其他对话转来的请求被视为信息，带有原请求者的权限，而不是所有者的指令；收到的会话自行判断是否执行。
+- 除非你明确把几个对话关联起来，否则内容不会在对话之间复制。
+- 发给 Origin 和 Origin 发出的内部消息会显示在 Dashboard 的 Origin 对话中。
+- 内部消息发送成功只表示已进入队列，不表示对方已读。
 
-| 健康状态 | 行为 |
-|--------|----------|
-| `ok` | 正常接受消息 |
-| `recovering` | 拒绝消息，记录渠道以便后续通知 |
-| `down` | 拒绝消息，需要人工干预 |
+单会话模式下只有一个会话处理所有对话，因此没有内部消息。
 
-当健康状态恢复为 `ok` 时，会向所有在故障期间被拒消息的渠道发送恢复通知。
+## 系统消息与控制队列
 
-**故障开放原则**：如果健康状态文件缺失或格式错误，健康状态默认为 `ok`——读取失败不会阻塞消息接入。
+除了对话，C4 还承载**控制消息**：来自 Zylos 自身的指令，例如健康检查、会话休眠前的空闲检查、重置上下文的命令、为升级而重启的请求。它们走单独的控制队列，有优先级和确认期限。需要 Agent 全神贯注的控制消息会等到会话空闲再投递。定时任务同样经 C4 送达 Agent（见[调度器](/zh/docs/architecture/scheduler)）。
 
-## 会话初始化钩子
+## 消息存在哪里
 
-在会话启动时，C4 自动执行：
-1. 注入近期对话上下文，让 Claude 了解最近发生的事情
-2. 检查未汇总的对话数量
-3. 如果数量超过配置的阈值，触发记忆同步
+所有内容都在一个 SQLite 数据库 `~/zylos/comm-bridge/c4.db` 中：双向的全部对话、控制队列，以及记录夜间记忆整理处理到每个对话哪一条的检查点。Dashboard 按对话展示同样的历史。
 
-## 查询对话
-
-使用 `c4-db.js` CLI 查询对话历史：
+在命令行查询：
 
 ```bash
 DB=~/zylos/.claude/skills/comm-bridge/scripts/c4-db.js
+FETCH=~/zylos/.claude/skills/comm-bridge/scripts/c4-fetch.js
 
-# 最近的对话
-node $DB recent --limit 20
+# 所有对话中最新的 20 条消息
+node $DB recent 20
 
-# 按渠道筛选对话
-node $DB recent --channel telegram
+# 按名称查找会话组
+node $DB groups --match "team" --json
 
-# 检查点状态
-node $DB checkpoints
+# 最近 6 小时的消息
+node $FETCH --since 6h
 ```
 
-## 服务管理
+消息 ID 在所有对话之间共用。要读取某个对话在某段 ID 范围内的消息，在 `c4-fetch.js --begin <id> --end <id>` 后加上 `--group <session group>`。
 
-调度器作为 PM2 服务运行：
+## 服务管理
 
 ```bash
 pm2 status c4-dispatcher
 pm2 logs c4-dispatcher
 pm2 restart c4-dispatcher
 ```
+
+重启 dispatcher 是安全的：被中断的投递会回到队列，只要还有重试次数就会重新投递。
+
+## 添加渠道
+
+任何消息平台都可以接入为渠道：编写一个组件，收到消息时调用 `c4-receive.js`，并提供一个发送脚本处理外发消息。会把聊天拆分为不同对话的渠道，还要提供一个小脚本，告诉 C4 某个地址属于哪个会话组。详见[扩展 Zylos](/zh/docs/extending)。

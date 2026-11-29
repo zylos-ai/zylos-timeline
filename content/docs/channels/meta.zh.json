@@ -1,5 +1,9 @@
 {
   "title": "通信渠道",
   "defaultOpen": true,
-  "pages": ["index", "web-console", "telegram", "lark", "hxa-connect"]
+  "pages": [
+    "index",
+    "telegram",
+    "lark"
+  ]
 }

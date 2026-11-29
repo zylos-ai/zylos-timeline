@@ -1,5 +1,10 @@
 {
   "title": "Getting Started",
   "defaultOpen": true,
-  "pages": ["what-is-zylos", "installation", "showcase"]
+  "pages": [
+    "what-is-zylos",
+    "installation",
+    "first-steps",
+    "runtimes"
+  ]
 }

@@ -1,109 +1,177 @@
 ---
 title: 安装
-description: 一条命令完成 Zylos 安装。
+description: 一条命令安装 Zylos，确认运行正常，以及之后如何升级。
 ---
 
-## 环境要求
+## 开始之前
 
-- **Linux 或 macOS** -- Ubuntu 22.04+、Debian 12+、RHEL 或 macOS。2 核以上 CPU，4 GB 以上内存，20 GB 以上磁盘空间。
-- **Node.js 20.20+** -- 如未安装，安装程序会通过 nvm 自动安装。
-- **Claude 订阅**或 **Anthropic API Key** -- [点此获取](https://console.anthropic.com)。
+你需要：
+
+- **一台 Linux 服务器或 Mac**，x64 或 arm64 架构。Linux 上安装脚本会用 `apt-get`、`dnf` 或 `yum`，需要 root 或 `sudo`；macOS 上需要先装好 [Homebrew](https://brew.sh)。
+- **一个 AI 运行时的账号。** 默认使用 Claude Code，搭配 [Claude](https://claude.ai) 订阅或 Anthropic API Key。也可以改用 Codex（OpenAI）或 Antigravity（Gemini API Key），见 [AI 运行时](/zh/docs/getting-started/runtimes)。
+- **一个可信的环境。** Agent 以你的用户身份运行，拥有完整权限。任何能访问这台机器或能和 Agent 对话的人，都能让它执行命令。
+
+缺什么安装脚本就补什么：curl、git、tmux（要求 3.2a 及以上）、Node.js 和 `zylos` CLI。如果没有 Node.js，脚本会通过 [nvm](https://github.com/nvm-sh/nvm) 安装 Node.js 24。Zylos 要求 Node.js 20.20.0 及以上。安装脚本只会替换低于 20 的 Node.js；如果你已经装了更早的 20.x 版本，请先自行升级。如果你自己管理 Node.js，请固定使用一个稳定版本：全局安装的 npm 包（包括 Zylos）是跟着安装它的那个 Node.js 版本走的，切换版本后会找不到。
 
 ## 安装
-
-一条命令完成所有操作——依赖安装、CLI 配置和初始化向导：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/install.sh | bash
 ```
 
-向导将询问你的认证方式、域名（可选）和时区。完成后，所有服务将自动启动。
+脚本会依次：
 
-也可以手动安装：
+1. 在 [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases) 上找到最新的稳定版。
+2. 显示安全提示，请你确认。
+3. 安装缺少的依赖和 `zylos` CLI。
+4. 运行 `zylos init`：询问使用哪个运行时、如何登录，安装运行时 CLI，创建包含记忆、技能和服务的 `~/zylos/` 目录，启动后台服务并拉起你的 Agent。
 
-```bash
-npm install -g --install-links https://github.com/zylos-ai/zylos-core
-zylos init
-```
+最后，`zylos init` 会打印 **Dashboard 地址和一个新生成的 Dashboard 密码**。密码只显示这一次，请立即保存。如果丢了，运行 `zylos dashboard reset-password` 重新生成。
 
-## 验证安装
+要在当前终端里直接使用 `zylos` 命令，执行安装脚本提示的 `source` 命令（例如 `source ~/.bashrc`），或者新开一个终端。
 
-```bash
-zylos doctor
-```
+在已经装好的机器上，`zylos init` 可以重复运行：它只补齐缺的部分，已经配置好的保持不变。如果上一次安装中途停止，init 会问你要 **继续（Continue）** 还是 **重新开始（Start fresh）**。继续会保留所有内容。重新开始会删除受管目录（技能、配置、已安装的组件及其数据），保留记忆、日志、`.env`、`CLAUDE.md` 和你的其他文件。除非你愿意丢掉组件数据，否则请选继续。
 
-检查系统依赖、Claude 认证状态和服务运行状况，并在可能时自动修复问题。
+下一步：[上手第一步](/zh/docs/getting-started/first-steps)。
 
-## 与 Agent 对话
-
-立即开始聊天：
+## 确认安装成功 [#check-that-it-worked]
 
 ```bash
-zylos shell
+zylos status
 ```
 
-[Web 控制台](/docs/channels/web-console)也已内置——通过你的域名或 `http://localhost:3456` 访问。
+在 **Services (PM2)** 下，这四个核心服务必须是 `online`：`scheduler`、`c4-dispatcher`、`activity-monitor` 和 `zylos-dashboard`。`caddy` 是可选的。
 
-需要更多渠道？查看[全部可用渠道](/docs/channels)，然后执行：
+然后确认 Dashboard 登录页能在你配置的地址打开：
+
+- **配置了域名（Caddy）：** 打开 `https://<你的域名>/dashboard/`（如果用 `--no-https` 选择了普通 HTTP，则是 `http://<你的域名>/dashboard/`）；本地或内网地址则是 `http://<地址>:3800/dashboard/`。即使 init 打印的是别的地址，也要检查这个地址：如果 Caddy 路由没能注册，init 仍会正常结束，只是改为打印本机地址。
+- **仅本机访问（没有 Caddy）：** 在本机上、使用默认端口时：
 
 ```bash
-zylos add <channel-name>
+curl --fail --location http://127.0.0.1:3470/
 ```
 
----
+如果看起来不对，运行 `zylos doctor`，它会诊断安装情况并尽量自动修复。`zylos doctor --check` 跳过 AI 辅助修复，但如果 `~/zylos/.env` 能被其他用户读取，仍会收紧它的权限。
 
-## 高级选项
+## 非交互式安装
 
-### 非交互模式
-
-适用于 CI/CD 或无界面服务器——通过参数跳过所有交互提示：
+在没有终端的服务器、CI 或脚本化部署中，可以把参数传给安装脚本，它会转交给 `zylos init`：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/install.sh | bash -s -- \
-  -y --setup-token sk-ant-oat01-xxx --domain agent.example.com --https
+  -y \
+  --setup-token <claude-setup-token> \
+  --timezone Asia/Shanghai \
+  --domain agent.example.com \
+  --https
 ```
 
-| 参数 | 说明 |
-|------|-------------|
-| -y | 非交互模式 |
-| --setup-token | Claude 设置 token |
-| --api-key | Anthropic API Key |
-| --domain | HTTPS 域名 |
-| --timezone | IANA 时区 |
-| --https / --no-https | 启用或禁用 HTTPS |
-| --caddy / --no-caddy | 安装或跳过 Caddy |
-| --web-password | Web 控制台密码 |
-| --no-init | 仅安装 CLI，跳过初始化 |
-| --branch | 从指定分支安装 |
-| -q | 静默输出 |
+没有终端时（例如 Docker 容器、CI 运行器），安装脚本和 `zylos init` 都不会提问。有终端时，`curl | bash` 是交互式的：加上 `-y` 可以跳过脚本的安全确认和 init 的提问。`CI=true` 和 `NONINTERACTIVE=1` 只让 `zylos init` 进入非交互模式，不会跳过脚本的安全确认，所以仍要加 `-y`。
 
-运行 `zylos init --help` 查看完整参数列表。当无 TTY 可用、`CI=true` 或 `NONINTERACTIVE=1` 时，也会自动启用非交互模式。
+| 参数 | 含义 | 默认值 |
+|---|---|---|
+| `-y`, `--yes` | 跳过所有提问 | 自动判断 |
+| `-q`, `--quiet` | 精简输出 | 关闭 |
+| `--runtime <name>` | AI 运行时：`claude`、`codex` 或 `agy` | `claude` |
+| `--setup-token <token>` | Claude setup token（以 `sk-ant-oat` 开头） | |
+| `--api-key <key>` | Claude API Key，通过 `x-api-key` 发送 | |
+| `--codex-api-key <key>` | Codex 的 API Key | |
+| `--base-url <url>` | Claude Code 的自定义 API 地址 | |
+| `--codex-base-url <url>` | Codex 的自定义 API 地址 | |
+| `--timezone <tz>` | IANA 时区，例如 `Asia/Shanghai`、`Asia/Singapore` | 系统默认 |
+| `--domain <domain>` | Caddy Web 服务器使用的域名，例如 `agent.example.com` | 无 |
+| `--https` / `--no-https` | 启用或关闭 HTTPS | 公网域名默认 HTTPS；本地或内网地址（例如 `localhost` 或内网 IP）始终用 HTTP，端口 3800 |
+| `--caddy` / `--no-caddy` | 安装或跳过 Caddy | 提供域名时配置；没有域名时跳过 Caddy（此时加 `--caddy` 只安装二进制文件） |
+| `--session-mode <mode>` | `multi`（每个对话一个会话）或 `single`（共用一个会话） | `multi` |
+| `--no-init` | 只装 CLI 和依赖，之后再运行 `zylos init` | |
+| `--branch <name>` | 从指定分支安装，而不是最新版本（用于测试） | |
 
-### Docker
+`--setup-token` 和 `--api-key` 只能二选一。参数值在进程列表里是可见的，所以在多人共用的机器上，建议改用环境变量：
+
+| 环境变量 | 等同于 |
+|---|---|
+| `ZYLOS_RUNTIME` | `--runtime` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | `--setup-token` |
+| `ANTHROPIC_API_KEY` | `--api-key` |
+| `ANTHROPIC_BASE_URL` | `--base-url` |
+| `OPENAI_API_KEY` | `--codex-api-key` |
+| `OPENAI_BASE_URL` | `--codex-base-url` |
+| `ZYLOS_DOMAIN` | `--domain` |
+| `ZYLOS_PROTOCOL`（`https` 或 `http`） | `--https` / `--no-https` |
+
+优先级：命令行参数 > 环境变量 > `~/zylos/.env` 中已保存的值。例外：已经保存在 `.env` 里的 Claude 凭证不会被环境变量覆盖。运行 `zylos init --help` 查看全部选项，其中包括用于 Bearer 认证的 Claude 兼容接口的 `--auth-token`。
+
+直接运行 `zylos init` 时的退出码：`0` 成功；`1` 致命错误（例如 token 无效）；`2` 部分成功（例如 Caddy 下载失败，但其余都已完成）。安装脚本不会传递这个退出码：即使 init 失败，脚本也可能以 `0` 退出。在自动化流程中，请用 `--no-init` 安装，再自己运行 `zylos init`（在新的 shell 里，或先执行脚本打印的 `source` 命令）并检查它的退出码。init 返回 `0` 也不代表一切都在运行（例如某个服务没有启动，或 Dashboard 路由失败），所以还要做[确认安装成功](#check-that-it-worked)中的检查：`zylos status` 中核心服务都在线，并且 Dashboard 登录页能在你配置的地址打开。
+
+在 CI、Kubernetes 等共享环境中运行时，请同时提供 `GITHUB_TOKEN`，让 `zylos add` 和 `zylos upgrade` 使用已认证的 GitHub API 配额。
+
+## 手动安装
+
+如果已经装好 Node.js 20.20.0 及以上，也可以用 npm 安装某个发布版本。在 [GitHub Releases](https://github.com/zylos-ai/zylos-core/releases) 中选择最新的、未标记为 **Pre-release** 的版本，把下面的 `vX.Y.Z` 换成它的标签：
+
+```bash
+npm install -g --install-links 'https://github.com/zylos-ai/zylos-core#vX.Y.Z'
+zylos init
+```
+
+这种方式只用于首次安装。升级请用下文的 `zylos upgrade --self`。
+
+## Docker
 
 ```bash
 docker run -d --name zylos \
   -e CLAUDE_CODE_OAUTH_TOKEN=YOUR_TOKEN_HERE \
-  -p 3456:3456 \
+  -p 3470:3470 \
   -v zylos-data:/home/zylos/zylos \
   -v claude-config:/home/zylos/.claude \
   ghcr.io/zylos-ai/zylos-core:latest
 ```
 
-Docker Compose、环境变量和 NAS 部署方式请参阅 [Docker 部署指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/docker.md)。
+容器需要 Docker 24 及以上，并提供 `CLAUDE_CODE_OAUTH_TOKEN`（Claude 订阅）或 `ANTHROPIC_API_KEY` 之一。`latest` 镜像跟随最新稳定版。
 
-### Windows / ChromeOS / 不支持的平台
+容器启动时不会打印 Dashboard 密码。容器启动后，在你的终端里生成一个：
 
-使用 Claude Code 的 SSH 功能连接到远程 Linux 机器：
+```bash
+docker exec -it zylos zylos dashboard reset-password
+```
+
+然后打开 `http://localhost:3470/` 登录。也可以用 `docker exec -it zylos zylos shell` 在终端里对话。
+
+请备份 `zylos-data` 数据卷：Agent 的配置、记忆和工作区都在里面。Docker Compose、环境变量、群晖 NAS 和容器更新的说明见 [Docker 部署指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/docker.md)。
+
+## Windows、ChromeOS 等其他平台
+
+安装脚本只支持 Linux 和 macOS。在任何能运行 Claude Code 的电脑上，都可以通过 SSH 把 Zylos 装到一台远程 Linux 或 macOS 机器上：
 
 ```bash
 claude --ssh user@your-linux-server
-# 然后让 Claude 安装 Zylos，或直接运行安装脚本
 ```
 
-### 卸载
+这时 Claude 运行在远程机器上。直接对它说"Install Zylos on this machine"，或者在这个会话里运行上面的安装命令。
+
+## 升级
+
+先检查是否有新版本，再升级：
 
 ```bash
-zylos uninstall --self          # 交互式卸载
-zylos uninstall --self --force  # 跳过确认提示
+zylos upgrade --self --check
+zylos upgrade --self
 ```
+
+- 默认情况下，`zylos upgrade --self` 只在当前已安装的主版本内升级。要升到新的主版本，需要指定版本号：`zylos upgrade --self --version 1.0.0`。不允许降级。
+- 升级的起点必须是 0.9.3 或更高版本。更早的安装先运行 `zylos upgrade --self --branch release/0.9.3`，用 `zylos --version` 确认后，再执行一次升级。
+- 已经初始化过的机器不要用 `npm install -g` 升级：那样只更新了软件包，跳过了服务、依赖和数据的处理步骤。如果已经这样做了，运行 `zylos init` 补完。
+
+升级后做和安装后同样的检查：`zylos status` 显示四个核心服务在线，Dashboard 登录页能正常打开。备份、恢复和限制等细节见 [自升级与恢复指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md)。
+
+Docker 部署则拉取新镜像并重建容器（使用 Compose 时为 `docker compose pull && docker compose up -d`）。
+
+## 卸载
+
+```bash
+zylos uninstall --self
+```
+
+该命令会停止所有服务、移除 `zylos` 软件包，并清理它添加的 PATH 配置。它会询问是否同时移除 PM2、Claude CLI 和 Codex CLI，最后询问是否删除 `~/zylos/`。默认回答是“否”，`~/zylos/` 里的记忆、配置和工作区都会保留。Node.js 和 nvm 不受影响。
+
+`zylos uninstall --self --force` 不做任何询问，并且会**永久删除 `~/zylos/`**，包括记忆、配置和工作区，无法恢复。请先备份 `~/zylos/`，或者不加 `--force` 运行并回答“否”。
