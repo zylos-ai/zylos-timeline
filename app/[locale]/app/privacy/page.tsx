@@ -38,7 +38,7 @@ export default async function AppPrivacyPolicy({
           <ArrowLeft className="w-4 h-4 mr-2" />
           {locale === "zh" ? "返回首页" : "Back to Home"}
         </Link>
-        <div className="prose dark:prose-invert max-w-none [overflow-wrap:anywhere] prose-a:text-primary prose-headings:text-foreground/90 prose-p:text-foreground/80 prose-li:text-foreground/80">
+        <div className="site-prose dark:site-prose-invert max-w-none [overflow-wrap:anywhere] site-prose-a:text-primary site-prose-headings:text-foreground/90 site-prose-p:text-foreground/80 site-prose-li:text-foreground/80">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
         </div>
       </div>

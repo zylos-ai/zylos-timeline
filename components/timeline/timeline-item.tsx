@@ -101,7 +101,7 @@ export function TimelineItem({ milestone, index }: TimelineItemProps) {
                                     transition={{ duration: 0.3 }}
                                     className="mt-4 pt-4 border-t border-border text-sm text-foreground/80 leading-relaxed"
                                 >
-                                    <div className="prose dark:prose-invert prose-sm max-w-none prose-p:text-foreground/80 prose-headings:text-foreground/90 prose-a:text-primary prose-a:underline hover:prose-a:text-primary/80 prose-code:text-primary/90 prose-pre:bg-black/50 prose-pre:border prose-pre:border-white/10 prose-table:border-collapse prose-th:border prose-th:border-white/10 prose-th:bg-white/5 prose-th:px-3 prose-th:py-2 prose-td:border prose-td:border-white/10 prose-td:px-3 prose-td:py-2">
+                                    <div className="site-prose dark:site-prose-invert site-prose-sm max-w-none site-prose-p:text-foreground/80 site-prose-headings:text-foreground/90 site-prose-a:text-primary site-prose-a:underline hover:site-prose-a:text-primary/80 site-prose-code:text-primary/90 site-prose-pre:bg-black/50 site-prose-pre:border site-prose-pre:border-white/10 site-prose-table:border-collapse site-prose-th:border site-prose-th:border-white/10 site-prose-th:bg-white/5 site-prose-th:px-3 site-prose-th:py-2 site-prose-td:border site-prose-td:border-white/10 site-prose-td:px-3 site-prose-td:py-2">
                                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
                                             {milestone.longDescription || ''}
                                         </ReactMarkdown>

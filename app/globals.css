@@ -2,7 +2,11 @@
 @import "tw-animate-css";
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
-@plugin "@tailwindcss/typography";
+/* Our typography for research, legal and timeline pages uses its own class name,
+   so it does not collide with the docs' own .prose (fumadocs typography). */
+@plugin "@tailwindcss/typography" {
+  className: site-prose;
+}
 
 @custom-variant dark (&:is(.dark *));
 
@@ -210,10 +214,10 @@
 }
 
 /* ── Prose (typography plugin) ── */
-.prose {
+.site-prose {
   --tw-prose-links: var(--primary-hover);
 }
-.dark .prose {
+.dark .site-prose {
   --tw-prose-body: #c9d4de;
   --tw-prose-headings: #e6edf3;
   --tw-prose-links: #43c7b5;
@@ -232,28 +236,28 @@
 }
 
 /* Remove backtick pseudo-elements from inline code (added by @tailwindcss/typography) */
-.prose :where(code):not(:where([class~="not-prose"], [class~="not-prose"] *))::before,
-.prose :where(code):not(:where([class~="not-prose"], [class~="not-prose"] *))::after {
+.site-prose :where(code):not(:where([class~="not-site-prose"], [class~="not-site-prose"] *))::before,
+.site-prose :where(code):not(:where([class~="not-site-prose"], [class~="not-site-prose"] *))::after {
   content: none;
 }
 
 /* Make tables scrollable on mobile */
-.prose table {
+.site-prose table {
   display: block;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   white-space: nowrap;
 }
 
-.prose table th,
-.prose table td {
+.site-prose table th,
+.site-prose table td {
   white-space: nowrap;
 }
 
 /* Allow text to wrap in table cells on larger screens */
 @media (min-width: 768px) {
-  .prose table th,
-  .prose table td {
+  .site-prose table th,
+  .site-prose table td {
     white-space: normal;
   }
 }

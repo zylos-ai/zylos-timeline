@@ -65,7 +65,7 @@ export function LegalDocument({
         </Link>
 
         {/* The paragraph right after the title is the "Last updated" line. */}
-        <div className="prose dark:prose-invert max-w-none [overflow-wrap:anywhere] [&>h1]:mt-0 [&>h1+p]:mt-0 [&>h1+p]:mb-8">
+        <div className="site-prose dark:site-prose-invert max-w-none [overflow-wrap:anywhere] [&>h1]:mt-0 [&>h1+p]:mt-0 [&>h1+p]:mb-8">
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
             {content}
           </ReactMarkdown>
