@@ -19,7 +19,7 @@ Main conclusions:
 - **Resync on every connect.** Push channels are generally at-most-once across a disconnect. Gap detection suits expensive pulls or streams you cannot recompute; when a full pull is cheap and idempotent, unconditional resync is simpler and safer.
 - **Coalescing must not drop the last signal.** A request that arrives mid-run may postdate the run's reads, so merging it into the running work (as single-flight does) loses the update. The Kubernetes workqueue's dirty and processing sets model the right behavior. The same holds across processes: a sync that exits because another sync holds the lock has done nothing for its request unless the holder is made to run again.
 - **Dedup is an optimization when the action is idempotent,** but cheap enough to keep.
-- **Safety comes from what the push cannot express:** fixed command and argv, no shell, one strictly validated field, a timeout that is enforced to the end, no raw logging of untrusted text, an authenticated channel.
+- **Safety comes from what the push cannot express:** fixed command and argv, no shell, one strictly validated field, a timeout that frees the slot only once the process is confirmed gone, no raw logging of untrusted text, an authenticated channel.
 - **Keep the poll and add jitter at fleet scale.** The poll bounds staleness only while polls run on schedule and succeed.
 
 The article separates what a cited source says from our own recommendation. Items we could not verify are listed in the final section.
@@ -164,7 +164,7 @@ The dirty flag closes it. At t3 the agent records that something changed after t
 Our recommendation, in order of preference:
 
 1. **Route every trigger through one in-process scheduler.** If the poll, the push and the open all enqueue into the same queue, there is no busy case between them: the queue's pending flag covers all three. The command's own lock then only guards against invocations from outside the agent.
-2. **If a sync can be started outside the queue, make the handoff a recorded contract.** The busy process sets a rerun-requested marker under the same lock before it exits, and the holder, after its run and before it releases the lock, checks the marker, clears it and reconciles again. Checking the marker and releasing the lock must be one atomic step; otherwise a marker set between the two is lost. This is the cross-process form of the dirty flag.
+2. **If a sync can be started outside the queue, make the handoff a recorded contract.** A process that wants a sync first sets a rerun-requested marker (a file or a row, outside the lock), then tries the lock. Whoever holds the lock clears the marker before it reads its inputs, runs, releases the lock, and then checks the marker once more; if it is set, it tries the lock again and reruns. Setting before trying and checking after releasing close the gap: a marker set while the holder is running is seen by the holder after release, and a marker set after that check belongs to a process whose own lock attempt then succeeds. Clearing before the read, not after the run, keeps a marker set mid-run from being erased. This is the cross-process form of the dirty flag.
 
 Without either, a busy exit must be treated as not done: keep the pending flag and try again after the cooldown.
 
@@ -206,7 +206,7 @@ An agent-initiated WebSocket has no inbound endpoint to forge requests against. 
 
 **Timeouts that actually end the run.** Node's `timeout` option only sends a signal: "the parent process will send the signal identified by the `killSignal` property (the default is 'SIGTERM') if the child process runs longer than `timeout` milliseconds." The same documentation warns that "the signal delivered to the child process may not actually terminate the process," and that "On Linux, child processes of child processes will not be terminated when attempting to kill their parent." `maxBuffer` terminates a child whose output exceeds the limit (default 1024 * 1024 bytes for `exec` and `execFile`). The contract we recommend on top of that (ours, not a source's):
 
-- Spawn the command with `detached: true`. On non-Windows platforms the child "will be made the leader of a new process group and session," so the agent can signal the whole group by passing the negative pid to `kill`.
+- Spawn the command with `detached: true`. On non-Windows platforms the child "will be made the leader of a new process group and session," so the agent can signal the whole group by passing the negative pid to `kill` (POSIX process-group semantics, not something the Node page states).
 - On timeout, send `SIGTERM` to the group, wait a grace period, then send `SIGKILL` to the group.
 - Release the running slot only after the child's exit is confirmed (the `exit` or `close` event) and, where the command starts helpers, the group is gone.
 - If termination cannot be confirmed, keep the slot held, start no new runs, and raise an alert. A visible stall is better than a new sync overlapping a half-dead old one.
