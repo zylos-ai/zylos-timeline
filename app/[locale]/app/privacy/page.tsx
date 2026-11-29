@@ -7,11 +7,16 @@ import { ArrowLeft } from "lucide-react";
 import { setRequestLocale } from "next-intl/server";
 import { hasLocale } from "next-intl";
 import { routing } from "@/lib/i18n/routing";
+import { legalMetadata } from "@/lib/legal-metadata";
 
-export const metadata = {
-  title: "Zylos App Privacy Policy | Zylos",
-  description: "Privacy Policy for the Zylos Android app",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  return legalMetadata.appPrivacy[locale === "zh" ? "zh" : "en"];
+}
 
 export default async function AppPrivacyPolicy({
   params,
