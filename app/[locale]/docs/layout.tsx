@@ -14,8 +14,13 @@ export default async function Layout({
   return (
     <DocsLayout
       tree={source.getPageTree(locale)}
-      nav={{ enabled: false }}
+      // The site navbar sits above; on phones Fumadocs' own bar (hidden from md up)
+      // is the only way to reach docs search and the page tree.
+      nav={{ title: locale === "zh" ? "文档" : "Documentation", url: locale === "zh" ? "/zh/docs" : "/docs" }}
       themeSwitch={{ enabled: false }}
+      // Language switching lives in the site navbar; Fumadocs' own select would link
+      // English to a duplicate /en/... path instead of /docs.
+      i18n={false}
       links={[]}
       sidebar={{
         defaultOpenLevel: 1,

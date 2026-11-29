@@ -4,6 +4,16 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { hasLocale } from "next-intl";
 import { routing } from "@/lib/i18n/routing";
 
+export async function generateMetadata({
+    params,
+}: {
+    params: Promise<{ locale: string }>;
+}) {
+    const { locale } = await params;
+    const t = await getTranslations({ locale: locale === "zh" ? "zh" : "en", namespace: "Research" });
+    return { title: `${t("title")} | Zylos`, description: t("subtitle") };
+}
+
 export default async function ResearchPage({
     params,
 }: {
