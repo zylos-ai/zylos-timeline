@@ -213,6 +213,10 @@
   --fd-banner-height: 4rem;
   margin-top: 4rem;
 }
+/* The phone sidebar drawer is fixed to the viewport: start it below the navbar too. */
+#nd-sidebar-mobile {
+  top: 4rem;
+}
 
 /* ── Prose (typography plugin) ── */
 .site-prose {
