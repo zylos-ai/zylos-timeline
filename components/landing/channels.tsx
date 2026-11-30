@@ -1,7 +1,17 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, LayoutDashboard, Server, Smartphone } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/lib/i18n/navigation";
-import { h2, kicker, section, sub, wrap } from "./styles";
+import { card, h2, kicker, section, sub, wrap } from "./styles";
+
+// Where Zylos runs and where you reach it. The App has no store link until it is on Google Play.
+type PlatformLink = { href: string; label: "platforms.server.link" | "platforms.dashboard.link" };
+
+const platforms: { key: "server" | "dashboard" | "app"; icon: LucideIcon; link?: PlatformLink }[] = [
+    { key: "server", icon: Server, link: { href: "/docs/getting-started/installation", label: "platforms.server.link" } },
+    { key: "dashboard", icon: LayoutDashboard, link: { href: "/docs/dashboard", label: "platforms.dashboard.link" } },
+    { key: "app", icon: Smartphone },
+];
 
 // Official channel components (docs: /docs/channels). Names that differ in Chinese come from messages.
 const channels = [
@@ -20,10 +30,28 @@ export function LandingChannels() {
                 <div className={kicker}>{t("kicker")}</div>
                 <h2 className={h2}>{t("heading")}</h2>
                 <p className={sub}>{t("subheading")}</p>
-                <ul className="mt-8 flex flex-wrap gap-2.5">
-                    <li className={`${chip} border-primary/45`}>
-                        Dashboard <small className="text-xs text-subtle-foreground">{t("builtIn")}</small>
-                    </li>
+
+                <div className="mt-9 grid grid-cols-1 gap-4 md:grid-cols-3">
+                    {platforms.map(({ key, icon: Icon, link }) => (
+                        <div key={key} className={`${card} flex flex-col p-6`}>
+                            <div className="mb-4 grid h-9 w-9 place-items-center rounded-[9px] border border-border bg-muted text-foreground">
+                                <Icon className="h-[18px] w-[18px]" />
+                            </div>
+                            <h3 className="text-[17px] font-semibold tracking-[-0.01em]">{t(`platforms.${key}.title`)}</h3>
+                            <div className="mt-1 font-mono text-[12.5px] text-subtle-foreground">{t(`platforms.${key}.meta`)}</div>
+                            <p className="mt-3 flex-1 text-[14.5px] leading-relaxed text-muted-foreground">{t(`platforms.${key}.body`)}</p>
+                            {link && (
+                                <Link href={link.href} className="mt-3.5 inline-flex items-center gap-1.5 text-sm text-foreground transition-colors hover:text-primary">
+                                    {t(link.label)}
+                                    <ArrowRight className="h-[15px] w-[15px]" />
+                                </Link>
+                            )}
+                        </div>
+                    ))}
+                </div>
+
+                <p className="mt-10 text-[15px] text-muted-foreground">{t("chatApps")}</p>
+                <ul className="mt-4 flex flex-wrap gap-2.5">
                     {channels.map((key) => (
                         <li key={key} className={chip}>{t(`names.${key}`)}</li>
                     ))}

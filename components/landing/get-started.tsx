@@ -1,4 +1,5 @@
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { openmaxZylosUrl } from "./openmax";
 import { h2, kicker, section, sub, wrap } from "./styles";
 
 const steps = ["install", "signIn", "hello"] as const;
@@ -14,6 +15,7 @@ const marker = { cmd: "", info: "ℹ ", ok: "✔ ", done: "" } as const;
 
 export function LandingGetStarted() {
     const t = useTranslations("Start");
+    const locale = useLocale() === "zh" ? "zh" : "en";
 
     return (
         <section className={section}>
@@ -35,6 +37,20 @@ export function LandingGetStarted() {
                             </li>
                         ))}
                     </ol>
+                    <p className="mt-7 text-[13.5px] text-subtle-foreground">
+                        {t.rich("hosted", {
+                            openmax: (chunks) => (
+                                <a
+                                    href={openmaxZylosUrl[locale]}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-muted-foreground underline decoration-border underline-offset-4 transition-colors hover:text-primary hover:decoration-primary"
+                                >
+                                    {chunks}
+                                </a>
+                            ),
+                        })}
+                    </p>
                 </div>
 
                 <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-term shadow-card">

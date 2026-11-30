@@ -1,24 +1,120 @@
-import { Activity, ArrowRight, History, LayoutDashboard, Network, Repeat } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
-import { useTranslations } from "next-intl";
-import { Link } from "@/lib/i18n/navigation";
+import { useMessages, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { card, h2, kicker, section, sub, wrap } from "./styles";
 
-type FeatureKey = "oneConsciousness" | "contextGuaranteed" | "selfHealing" | "bestInClass" | "dashboard";
+// Each feature is shown as a short scene: a few timestamped lines, then the title and description.
+// Row kinds: you / agent = chat bubbles, note = system line (tone sets its dot), cmd = a terminal line,
+// head = a conversation label (used by the parallel scene).
+type Row =
+    | { kind: "you" | "agent"; text: string; time?: string }
+    | { kind: "note"; text: string; tone?: "ok" | "err" | "muted" }
+    | { kind: "cmd"; text: string }
+    | { kind: "head"; text: string };
 
-type FeatureLink = { href: string; label: "bestInClass.link" | "dashboard.link" };
+type SceneKey = "memory" | "schedule" | "parallel" | "handoff" | "switch" | "heal";
 
-const features: { key: FeatureKey; icon: LucideIcon; wide?: boolean; link?: FeatureLink }[] = [
-    { key: "oneConsciousness", icon: Network },
-    { key: "contextGuaranteed", icon: History },
-    { key: "selfHealing", icon: Activity },
-    { key: "bestInClass", icon: Repeat, wide: true, link: { href: "/docs/getting-started/runtimes", label: "bestInClass.link" } },
-    { key: "dashboard", icon: LayoutDashboard, wide: true, link: { href: "/docs/dashboard", label: "dashboard.link" } },
+const scenes: { key: SceneKey; rows: (k: (id: string) => string) => Row[] }[] = [
+    {
+        key: "memory",
+        rows: (k) => [
+            { kind: "you", time: k("t1"), text: k("u1") },
+            { kind: "agent", text: k("a1") },
+            { kind: "note", text: k("note") },
+            { kind: "agent", time: k("t2"), text: k("a2") },
+        ],
+    },
+    {
+        key: "schedule",
+        rows: (k) => [
+            { kind: "you", time: k("t1"), text: k("u1") },
+            { kind: "agent", text: k("a1") },
+            { kind: "note", text: k("note") },
+            { kind: "agent", time: k("t2"), text: k("a2") },
+        ],
+    },
+    {
+        key: "parallel",
+        rows: (k) => [
+            { kind: "head", text: k("c1") },
+            { kind: "agent", time: k("t1"), text: k("a1") },
+            { kind: "head", text: k("c2") },
+            { kind: "agent", time: k("t2"), text: k("a2") },
+            { kind: "note", text: k("note"), tone: "ok" },
+        ],
+    },
+    {
+        key: "handoff",
+        rows: (k) => [
+            { kind: "note", text: k("n1") },
+            { kind: "note", text: k("n2"), tone: "ok" },
+            { kind: "agent", time: k("t1"), text: k("a1") },
+        ],
+    },
+    {
+        key: "switch",
+        rows: (k) => [
+            { kind: "cmd", text: k("cmd") },
+            { kind: "note", text: k("note"), tone: "ok" },
+            { kind: "you", time: k("t1"), text: k("u1") },
+            { kind: "agent", text: k("a1") },
+        ],
+    },
+    {
+        key: "heal",
+        rows: (k) => [
+            { kind: "note", text: k("n1"), tone: "err" },
+            { kind: "note", text: k("n2"), tone: "ok" },
+            { kind: "agent", time: k("t1"), text: k("a1") },
+        ],
+    },
 ];
+
+const dot = { ok: "bg-ok", err: "bg-destructive", muted: "bg-subtle-foreground" } as const;
+
+function SceneRow({ row, you }: { row: Row; you: string }) {
+    if (row.kind === "head") {
+        return <div className="pt-1 font-mono text-[11.5px] text-subtle-foreground">{row.text}</div>;
+    }
+    if (row.kind === "note") {
+        return (
+            <div className="flex items-center gap-2 py-0.5 text-[12px] text-subtle-foreground">
+                <i className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dot[row.tone ?? "muted"])} />
+                {row.text}
+            </div>
+        );
+    }
+    if (row.kind === "cmd") {
+        return (
+            <div className="rounded-md bg-term px-2.5 py-1.5 font-mono text-[12px] text-term-foreground">
+                <span className="mr-1.5 text-[#7d879a] select-none">$</span>
+                {row.text}
+            </div>
+        );
+    }
+    const mine = row.kind === "you";
+    return (
+        <div className={cn("flex flex-col", mine ? "items-end" : "items-start")}>
+            {row.time && (
+                <span className="mb-0.5 font-mono text-[11px] text-subtle-foreground">
+                    {mine ? `${you} · ${row.time}` : `Zylos · ${row.time}`}
+                </span>
+            )}
+            <span
+                className={cn(
+                    "max-w-[92%] rounded-xl px-3 py-1.5 text-[13px] leading-snug",
+                    mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-bl-sm border border-border bg-card text-foreground",
+                )}
+            >
+                {row.text}
+            </span>
+        </div>
+    );
+}
 
 export function LandingFeatures() {
     const t = useTranslations("Features");
+    // Scene lines are plain strings read straight from the messages (their keys differ per scene).
+    const lines = useMessages().Features as unknown as Record<SceneKey, Record<string, string>>;
 
     return (
         <section id="features" className={section}>
@@ -27,20 +123,18 @@ export function LandingFeatures() {
                 <h2 className={h2}>{t("heading")}</h2>
                 <p className={sub}>{t("subheading")}</p>
 
-                <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-6">
-                    {features.map(({ key, icon: Icon, wide, link }) => (
-                        <div key={key} className={cn(card, "p-6", wide ? "md:col-span-3" : "md:col-span-2")}>
-                            <div className="mb-4 grid h-9 w-9 place-items-center rounded-[9px] border border-border bg-muted text-foreground">
-                                <Icon className="h-[18px] w-[18px]" />
+                <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {scenes.map(({ key, rows }) => (
+                        <div key={key} className={cn(card, "flex flex-col overflow-hidden")}>
+                            <div className="flex flex-1 flex-col gap-1.5 border-b border-border bg-muted px-4 py-4" aria-hidden="true">
+                                {rows((id) => lines[key][id]).map((row, i) => (
+                                    <SceneRow key={i} row={row} you={t("you")} />
+                                ))}
                             </div>
-                            <h3 className="mb-2 text-[17px] font-semibold tracking-[-0.01em]">{t(`${key}.title`)}</h3>
-                            <p className="text-[14.5px] leading-relaxed text-muted-foreground">{t(`${key}.description`)}</p>
-                            {link && (
-                                <Link href={link.href} className="mt-3.5 inline-flex items-center gap-1.5 text-sm text-foreground hover:text-primary transition-colors">
-                                    {t(link.label)}
-                                    <ArrowRight className="h-[15px] w-[15px]" />
-                                </Link>
-                            )}
+                            <div className="p-5">
+                                <h3 className="mb-1.5 text-[17px] font-semibold tracking-[-0.01em]">{t(`${key}.title`)}</h3>
+                                <p className="text-[14.5px] leading-relaxed text-muted-foreground">{t(`${key}.description`)}</p>
+                            </div>
                         </div>
                     ))}
                 </div>

@@ -1,11 +1,11 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Github, Tag } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/lib/i18n/navigation";
 import { contentLang } from "@/lib/content-lang";
 import type { ContentItem } from "@/lib/posts";
 import { btnSecondary, card, h2, kicker, section, sub, wrap } from "./styles";
 
-export function LandingLatestResearch({ posts }: { posts: ContentItem[] }) {
+export function LandingLatestResearch({ posts, total }: { posts: ContentItem[]; total: number }) {
     const t = useTranslations("LatestResearch");
 
     return (
@@ -15,12 +15,22 @@ export function LandingLatestResearch({ posts }: { posts: ContentItem[] }) {
                     <div>
                         <div className={kicker}>{t("kicker")}</div>
                         <h2 className={h2}>{t("heading")}</h2>
-                        <p className={sub}>{t("subheading")}</p>
+                        <p className={sub}>{t("subheading", { count: total })}</p>
                     </div>
-                    <Link href="/research" className={btnSecondary}>
-                        {t("browse")}
-                        <ArrowRight />
-                    </Link>
+                    <div className="flex flex-wrap gap-3">
+                        <Link href="/research" className={btnSecondary}>
+                            {t("browse")}
+                            <ArrowRight />
+                        </Link>
+                        <a href="https://github.com/zylos-ai/zylos-core" target="_blank" rel="noopener noreferrer" className={btnSecondary}>
+                            <Github />
+                            {t("github")}
+                        </a>
+                        <a href="https://github.com/zylos-ai/zylos-core/releases" target="_blank" rel="noopener noreferrer" className={btnSecondary}>
+                            <Tag />
+                            {t("releases")}
+                        </a>
+                    </div>
                 </div>
                 <div className="mt-9 grid grid-cols-1 gap-4 md:grid-cols-3">
                     {posts.map((post) => (

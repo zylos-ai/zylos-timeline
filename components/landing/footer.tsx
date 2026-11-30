@@ -1,5 +1,6 @@
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/lib/i18n/navigation";
+import { openmaxZylosUrl } from "./openmax";
 import { wrap } from "./styles";
 
 const ext = { target: "_blank", rel: "noopener noreferrer" } as const;
@@ -7,6 +8,7 @@ const name = "font-semibold text-foreground hover:text-primary transition-colors
 
 export function LandingFooter() {
   const t = useTranslations("Footer");
+  const locale = useLocale() === "zh" ? "zh" : "en";
 
   return (
     <footer className="border-t border-border pt-9 pb-12 text-sm text-muted-foreground">
@@ -40,6 +42,7 @@ export function LandingFooter() {
         <nav className="flex flex-wrap gap-5">
           <Link href="/privacy" className="hover:text-foreground transition-colors">{t("privacy")}</Link>
           <Link href="/terms" className="hover:text-foreground transition-colors">{t("terms")}</Link>
+          <a href={openmaxZylosUrl[locale]} {...ext} className="hover:text-foreground transition-colors">{t("hosted")}</a>
           <a href="https://github.com/zylos-ai" {...ext} className="hover:text-foreground transition-colors">GitHub</a>
           <a href="https://x.com/ZylosAI" {...ext} className="hover:text-foreground transition-colors">X</a>
           <a href="https://discord.gg/GS2J39EGff" {...ext} className="hover:text-foreground transition-colors">Discord</a>

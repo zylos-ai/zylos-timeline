@@ -11,6 +11,8 @@ You need:
 - **An account for one AI runtime.** By default Zylos uses Claude Code with a [Claude](https://claude.ai) subscription or an Anthropic API key. Codex (OpenAI) and Antigravity (Gemini API key) are alternatives; see [AI runtimes](/docs/getting-started/runtimes).
 - **A trusted environment.** The agent runs with full access as your user. Anyone who can reach the machine or talk to the agent can make it run commands.
 
+No server, or rather not run one? You can use hosted Zylos on [OpenMax](https://openmax.com/capabilities/zylos) instead.
+
 The installer adds what is missing: curl, git, tmux (3.2a or later is required), Node.js and the `zylos` CLI. If Node.js is missing, it installs Node.js 24 through [nvm](https://github.com/nvm-sh/nvm). Zylos requires Node.js 20.20.0 or later. The installer only replaces Node.js older than 20, so if you already have an earlier 20.x release, upgrade it first. If you manage Node.js yourself, keep one stable version: globally installed npm packages, including Zylos, belong to the Node.js version that installed them.
 
 ## Install

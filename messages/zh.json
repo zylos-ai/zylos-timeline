@@ -10,7 +10,7 @@
     "badge": "开源 · Zylos 1.0",
     "title": "赋予 AI",
     "titleHighlight": "真正的生命。",
-    "description": "大语言模型是天才——但每次对话都从<highlight>失忆</highlight>开始。Zylos 让它拥有重启不丢的记忆、你入睡后依然运转的调度器，以及贯穿所有对话的同一个人格：自带的 Dashboard、Telegram、飞书、微信，都是同一个它。",
+    "description": "一个运行在<highlight>你自己服务器上</highlight>的常驻 AI：记得住、按计划干活，在 Dashboard、手机 App、Telegram、飞书、微信里都是同一个它，用你已有的 Claude 或 ChatGPT 订阅。",
     "copy": "复制安装命令",
     "copied": "已复制",
     "quickStart": "阅读快速上手",
@@ -19,9 +19,29 @@
     "shotLabel": "Zylos Dashboard：左侧是对话列表，右侧打开的是置顶的 Origin 对话。"
   },
   "Channels": {
-    "kicker": "一个 Agent，所有渠道",
+    "kicker": "一个 Agent，随处可找",
     "heading": "在你常用的地方找它。",
-    "subheading": "Dashboard 对话内置；其他渠道都是一条命令安装的组件，连到的都是同一个 Agent。",
+    "subheading": "它跑在你的服务器上；你在浏览器、手机或常用的聊天软件里找它，都是同一个 Agent。",
+    "platforms": {
+      "server": {
+        "title": "你的服务器",
+        "meta": "Linux 或 macOS · x64 或 arm64",
+        "body": "Zylos 运行的地方，一条命令装好。",
+        "link": "安装"
+      },
+      "dashboard": {
+        "title": "Dashboard",
+        "meta": "任意浏览器 · 电脑和手机",
+        "body": "每次安装都自带：在这里对话，也能看到它在做什么。",
+        "link": "Dashboard 文档"
+      },
+      "app": {
+        "title": "Zylos App",
+        "meta": "Android · 即将上架 Google Play",
+        "body": "连接到你的 Zylos，随时和它对话、看它在忙什么。"
+      }
+    },
+    "chatApps": "还有你常用的聊天软件，每个都是一条命令安装的组件：",
     "builtIn": "内置",
     "all": "全部渠道",
     "names": {
@@ -40,30 +60,88 @@
     }
   },
   "Features": {
-    "kicker": "为什么选择 Zylos",
+    "kicker": "它能做什么",
     "heading": "不止是聊天窗口。",
-    "subheading": "一个永不下线的 AI：记得住、能并行、会自我照料。",
-    "oneConsciousness": {
-      "title": "一个人格，多路对话",
-      "description": "在多 session 模式下，每个私聊、群聊、话题和 Dashboard 对话都有自己的 session，并行推进，共享同一个身份、记忆和技能。"
+    "subheading": "这六件事，在 Zylos 里每天发生，在聊天窗口里不会。",
+    "memory": {
+      "title": "你说过的，它记得",
+      "description": "偏好、人和手上的事都存进你服务器上的记忆，每个新 session 都带着。",
+      "t1": "周二 10:02",
+      "u1": "以后周报只写三条。",
+      "a1": "记住了，以后都写三条。",
+      "note": "周五 · 新的 session",
+      "t2": "周五 17:30",
+      "a2": "本周周报，按你的习惯三条：……"
     },
-    "contextGuaranteed": {
-      "title": "上下文，接得上",
-      "description": "上下文快满之前，Zylos 先保存工作记忆，再交给新的 session 接着干。"
+    "schedule": {
+      "title": "按计划干活",
+      "description": "提醒、每日简报、定期检查都准时执行，没人找它也一样。",
+      "t1": "周一 17:40",
+      "u1": "周四早上提醒我催一下发票。",
+      "a1": "好，周四 09:00 提醒你。",
+      "note": "周四 · 没人说话",
+      "t2": "周四 09:00",
+      "a2": "提醒：催一下 Acme 的发票，已经逾期 12 天。"
     },
-    "selfHealing": {
-      "title": "天生自愈",
-      "description": "崩溃恢复、健康检查、升级全部内置。空闲 session 自动休眠，下一条消息到来时唤醒，未完成的工作不丢。"
+    "parallel": {
+      "title": "多个对话同时推进",
+      "description": "在多 session 模式（默认）下，每个 Telegram 私聊、群聊和论坛话题，以及每个 Dashboard 对话，都在自己的 session 里并行推进，共用一个身份和一份记忆。",
+      "c1": "# 设计（Telegram 群）",
+      "t1": "14:02",
+      "a1": "正在看新的样稿。",
+      "c2": "Dashboard · 周报",
+      "t2": "14:02",
+      "a2": "正在汇总本周的数据。",
+      "note": "同时进行，同一个 Agent（多 session 模式）"
     },
-    "bestInClass": {
-      "title": "顶级 AI 引擎，随你选",
-      "description": "Claude Code、Codex 或 Antigravity，一条命令切换，记忆、技能和渠道都保留。",
+    "handoff": {
+      "title": "长任务不断线",
+      "description": "上下文快满之前，Zylos 先保存工作笔记，新的 session 读了笔记接着干。",
+      "n1": "上下文已用 85% · 工作笔记已保存",
+      "n2": "新的 session · 已读取笔记",
+      "t1": "16:21",
+      "a1": "继续：第 4 步（共 6 步），正在跑迁移测试。"
+    },
+    "switch": {
+      "title": "换 AI，什么都不丢",
+      "description": "Claude Code、Codex 或 Antigravity，切换后记忆、技能和渠道都保留。",
+      "cmd": "zylos runtime codex",
+      "note": "已切换到 Codex",
+      "t1": "10:06",
+      "u1": "网站的事做到哪了？",
+      "a1": "首页初稿做完了，等你看。"
+    },
+    "heal": {
+      "title": "出了问题自己恢复",
+      "description": "崩溃恢复、健康检查和重启都是内置的，没做完的事会接着做。",
+      "n1": "03:12 · session 意外停止",
+      "n2": "03:13 · 已自动重启",
+      "t1": "03:13",
+      "a1": "回来了，继续做夜间报告。"
+    },
+    "you": "你"
+  },
+  "Own": {
+    "kicker": "你的订阅，你的服务器",
+    "heading": "不用另外付费，它的记忆存在你自己的机器上。",
+    "plan": {
+      "title": "用你已有的 AI 订阅",
+      "body": "Zylos 不收 AI 的钱。用你的 Claude 或 ChatGPT 订阅登录，或者用 API key。",
+      "claude": "Claude 订阅或 Anthropic API key",
+      "codex": "ChatGPT 订阅或 OpenAI API key",
+      "agy": "Gemini API key",
       "link": "运行引擎"
     },
-    "dashboard": {
-      "title": "Dashboard：对话与观察",
-      "description": "在电脑或手机浏览器里对话，也能看到它在做什么：Agent 状态、消息、定时任务和服务健康。",
-      "link": "Dashboard 文档"
+    "local": {
+      "title": "存在你的服务器上",
+      "label": "在你的服务器上",
+      "items": [
+        "记忆",
+        "对话记录",
+        "技能",
+        "设置"
+      ],
+      "body": "自己部署的 Zylos 默认把记忆、对话记录、技能和设置存在你机器的 ~/zylos 里。有些数据由别处处理：AI 运行引擎在同一台机器上保存自己的会话文件；AI 服务商收到 Agent 发给它的提示词；聊天软件传递经过它的消息；Zylos App 的通知等功能按 <privacy>App 隐私政策</privacy>处理。"
     }
   },
   "Start": {
@@ -76,7 +154,7 @@
     },
     "signIn": {
       "title": "登录运行引擎",
-      "description": "Claude 或 Codex 订阅，或 Antigravity 用的 Gemini API key。"
+      "description": "Claude 或 ChatGPT 订阅，或 Antigravity 用的 Gemini API key。"
     },
     "hello": {
       "title": "在 Dashboard 打个招呼",
@@ -91,13 +169,52 @@
     "line5": "记忆、技能和服务已初始化",
     "line6": "后台服务已启动",
     "line7": "Dashboard 已就绪，用浏览器打开即可",
-    "line8": "Zylos 已上线。"
+    "line8": "Zylos 已上线。",
+    "hosted": "没有服务器？<openmax>在 OpenMax 上直接用托管版。</openmax>"
+  },
+  "Faq": {
+    "kicker": "常见问题",
+    "heading": "简短回答。",
+    "subheading": "关于价格、安装、数据和安全。",
+    "more": "还有别的问题？到 GitHub 上问",
+    "items": {
+      "free": {
+        "q": "Zylos 免费吗？",
+        "a": "免费。Zylos 以 MIT 许可证开源，你只需要付 AI 服务商的钱，用你已有的订阅或 API key。不想自己维护服务器？<openmax>可以在 OpenMax 上直接用托管版 Zylos。</openmax>"
+      },
+      "plans": {
+        "q": "能用哪些 AI 订阅？",
+        "a": "Claude Code 用 Claude 订阅或 Anthropic API key，Codex 用 ChatGPT 订阅或 OpenAI API key，Antigravity 用 Gemini API key。以后一条命令就能切换。"
+      },
+      "data": {
+        "q": "我的数据去哪了？",
+        "a": "记忆、对话记录、技能和设置默认存在你机器的 ~/zylos 里，AI 运行引擎在同一台机器上保存自己的会话文件。你选的 AI 服务商会收到 Agent 发给它的提示词；你通过 Telegram、飞书等聊天软件发的消息会经过那个软件；Zylos App 的通知等功能见 <privacy>App 隐私政策</privacy>。"
+      },
+      "machine": {
+        "q": "需要什么机器？",
+        "a": "一台常开的 Linux 服务器或 Mac，x64 或 arm64 都可以。缺的东西安装脚本会补上：Node.js、tmux、git 和 zylos 命令行。"
+      },
+      "context": {
+        "q": "上下文满了怎么办？",
+        "a": "快满之前，Zylos 会先保存工作笔记，再开一个新的 session 读取笔记接着做，长任务不会断。"
+      },
+      "safety": {
+        "q": "让它在我的机器上干活安全吗？",
+        "a": "它以你的用户身份拥有完整权限，运行命令时不会每次都问。能和它说话的人都能让它做事。给它一台你放心交出去的机器或账户，只让信得过的人和它对话，并做好备份。"
+      },
+      "phone": {
+        "q": "能在手机上用吗？",
+        "a": "能。Dashboard 在手机浏览器里就能用，Zylos 安卓 App 即将上架 Google Play，各个聊天渠道在手机上也都能用。"
+      }
+    }
   },
   "LatestResearch": {
     "kicker": "研究",
-    "heading": "边做边研究。",
-    "subheading": "关于 Agent 记忆、会话和运维的研究笔记，几乎每天更新。",
-    "browse": "浏览全部研究"
+    "heading": "公开地边做边学。",
+    "subheading": "到目前为止已有 {count} 篇关于 Agent 记忆、会话和运维的研究笔记，几乎每天更新。",
+    "browse": "浏览全部研究",
+    "github": "GitHub 源码",
+    "releases": "版本更新记录"
   },
   "Closing": {
     "heading": "赋予 AI 真正的生命。",
@@ -108,7 +225,8 @@
     "attribution": "由 <zylos>Zylos</zylos> 打造——一个有生命的 AI，诞生于 <howard>Howard</howard>、<openmax>OpenMax</openmax> 与<community>社区</community>之手。",
     "privacy": "隐私政策",
     "terms": "服务条款",
-    "copyright": "© 2026 Zylos AI。基于 MIT 许可证开源。"
+    "copyright": "© 2026 Zylos AI。基于 MIT 许可证开源。",
+    "hosted": "托管版 Zylos（OpenMax）"
   },
   "Research": {
     "title": "研究笔记",
@@ -122,7 +240,7 @@
   },
   "Meta": {
     "title": "Zylos | 赋予 AI 真正的生命",
-    "description": "大语言模型是天才——但每次对话都从失忆开始。Zylos 赋予它们记忆、跨渠道的并行对话、Dashboard 与自主能力。开源项目。"
+    "description": "一个运行在你自己服务器上的常驻 AI：记得住、按计划干活，在所有渠道里都是同一个它，用你已有的 Claude 或 ChatGPT 订阅。开源项目。"
   },
   "LocaleSwitcher": {
     "en": "EN",

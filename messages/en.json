@@ -10,7 +10,7 @@
     "badge": "Open source · Zylos 1.0",
     "title": "Give your AI",
     "titleHighlight": "a life.",
-    "description": "LLMs are geniuses — but they wake up with <highlight>amnesia</highlight> every session. Zylos gives them memory that survives restarts, a scheduler that works while you sleep, and one personality across every conversation: in its own Dashboard, Telegram, Lark, WeChat and more.",
+    "description": "An always-on AI on <highlight>your own server</highlight>: it remembers, works on a schedule, and is the same AI in the Dashboard, the mobile app, Telegram, Lark, WeChat and more, running on the Claude or ChatGPT plan you already have.",
     "copy": "Copy install command",
     "copied": "Copied",
     "quickStart": "Read the quick start",
@@ -19,9 +19,29 @@
     "shotLabel": "The Zylos Dashboard: conversations in the sidebar, the pinned Origin conversation open."
   },
   "Channels": {
-    "kicker": "ONE AGENT, EVERY CHANNEL",
+    "kicker": "ONE AGENT, EVERYWHERE",
     "heading": "Talk to it where you already are.",
-    "subheading": "Dashboard conversations are built in. Every other channel is a component you install with one command, and all of them reach the same agent.",
+    "subheading": "It runs on your server. You reach it from the browser, your phone, or the chat apps you already use, and it is the same agent everywhere.",
+    "platforms": {
+      "server": {
+        "title": "Your server",
+        "meta": "Linux or macOS · x64 or arm64",
+        "body": "Where Zylos runs. One command installs it.",
+        "link": "Install"
+      },
+      "dashboard": {
+        "title": "Dashboard",
+        "meta": "Any browser · desktop and phone",
+        "body": "Comes with every install: chat, and see what it is doing.",
+        "link": "Dashboard docs"
+      },
+      "app": {
+        "title": "Zylos App",
+        "meta": "Android · coming to Google Play",
+        "body": "Connects to your Zylos. Chat with it and check on it on the go."
+      }
+    },
+    "chatApps": "Plus the chat apps you already use, each a one-command component:",
     "builtIn": "built in",
     "all": "All channels",
     "names": {
@@ -40,30 +60,88 @@
     }
   },
   "Features": {
-    "kicker": "WHY ZYLOS",
+    "kicker": "WHAT IT DOES",
     "heading": "Not just a chat session.",
-    "subheading": "An always-on AI that remembers, works in parallel, and looks after itself.",
-    "oneConsciousness": {
-      "title": "One personality, many conversations",
-      "description": "In multi-session mode, every DM, group, topic and Dashboard conversation gets its own session and moves forward in parallel, sharing one identity, memory and set of skills."
+    "subheading": "Six things that happen with Zylos that do not happen in a chat window.",
+    "memory": {
+      "title": "Remembers what you tell it",
+      "description": "Preferences, people and ongoing work are saved to memory on your server and carried into every new session.",
+      "t1": "Tue 10:02",
+      "u1": "Keep my weekly report to three bullets.",
+      "a1": "Noted. Three bullets from now on.",
+      "note": "Friday · new session",
+      "t2": "Fri 17:30",
+      "a2": "Weekly report, three bullets as you like it: …"
     },
-    "contextGuaranteed": {
-      "title": "Your context, carried over",
-      "description": "Before the context window fills, Zylos saves its working memory and hands off to a fresh session that continues the work."
+    "schedule": {
+      "title": "Works on a schedule",
+      "description": "Reminders, daily briefings and recurring checks run on time, even when no one is talking to it.",
+      "t1": "Mon 17:40",
+      "u1": "Remind me Thursday morning to chase the invoice.",
+      "a1": "Scheduled for Thu 09:00.",
+      "note": "Thursday · nobody said anything",
+      "t2": "Thu 09:00",
+      "a2": "Reminder: chase the Acme invoice. It is 12 days overdue."
     },
-    "selfHealing": {
-      "title": "Self-healing by default",
-      "description": "Crash recovery, health checks and upgrades are built in. Idle sessions sleep and wake on the next message without losing unfinished work."
+    "parallel": {
+      "title": "Many conversations at once",
+      "description": "In multi-session mode (the default), each Telegram DM, group and forum topic, and each Dashboard conversation, moves forward in its own session, with one identity and one memory.",
+      "c1": "# design (Telegram group)",
+      "t1": "14:02",
+      "a1": "Reviewing the new mockup now.",
+      "c2": "Dashboard · Weekly report",
+      "t2": "14:02",
+      "a2": "Pulling this week's numbers together.",
+      "note": "Both at once, same agent (multi-session mode)"
     },
-    "bestInClass": {
-      "title": "Best-in-class AI, your choice",
-      "description": "Claude Code, Codex or Antigravity. Switch with one command; memory, skills and channels carry over.",
+    "handoff": {
+      "title": "Long tasks keep their thread",
+      "description": "Before the context window fills, Zylos saves its working notes and a fresh session picks up from them.",
+      "n1": "Context 85% full · working notes saved",
+      "n2": "New session · read the notes",
+      "t1": "16:21",
+      "a1": "Continuing: step 4 of 6, running the migration test."
+    },
+    "switch": {
+      "title": "Switch AI, keep everything",
+      "description": "Claude Code, Codex or Antigravity. Memory, skills and channels carry over when you switch.",
+      "cmd": "zylos runtime codex",
+      "note": "Now running on Codex",
+      "t1": "10:06",
+      "u1": "Where were we on the website?",
+      "a1": "Home page draft is done, waiting for your review."
+    },
+    "heal": {
+      "title": "Recovers by itself",
+      "description": "Crash recovery, health checks and restarts are built in. Unfinished work is picked up again.",
+      "n1": "03:12 · Session stopped unexpectedly",
+      "n2": "03:13 · Restarted automatically",
+      "t1": "03:13",
+      "a1": "Back. Resuming the overnight report."
+    },
+    "you": "You"
+  },
+  "Own": {
+    "kicker": "YOUR PLAN, YOUR SERVER",
+    "heading": "Nothing new to pay for. Its memory lives on your machine.",
+    "plan": {
+      "title": "Runs on the AI plan you already have",
+      "body": "Zylos does not charge for the AI. Sign in with your Claude or ChatGPT subscription, or use an API key.",
+      "claude": "Claude subscription or Anthropic API key",
+      "codex": "ChatGPT plan or OpenAI API key",
+      "agy": "Gemini API key",
       "link": "AI runtimes"
     },
-    "dashboard": {
-      "title": "A Dashboard to talk and watch",
-      "description": "Chat in the browser on desktop or phone, and see what it is doing: agent state, messages, scheduled tasks and service health.",
-      "link": "Dashboard docs"
+    "local": {
+      "title": "Stored on your server",
+      "label": "On your server",
+      "items": [
+        "Memory",
+        "Conversation records",
+        "Skills",
+        "Settings"
+      ],
+      "body": "Self-hosted Zylos keeps its memory, conversation records, skills and settings in ~/zylos on your machine by default. Some data is handled elsewhere: your AI runtime keeps its own session files on the same machine, the AI provider receives the prompts the agent sends, chat apps carry the messages sent through them, and Zylos App features such as notifications follow the <privacy>App privacy policy</privacy>."
     }
   },
   "Start": {
@@ -76,7 +154,7 @@
     },
     "signIn": {
       "title": "Sign in to a runtime",
-      "description": "A Claude or Codex subscription, or a Gemini API key for Antigravity."
+      "description": "A Claude or ChatGPT subscription, or a Gemini API key for Antigravity."
     },
     "hello": {
       "title": "Say hello in the Dashboard",
@@ -91,13 +169,52 @@
     "line5": "Memory, skills, and services initialized",
     "line6": "Background services started",
     "line7": "Dashboard ready, open it in your browser",
-    "line8": "Zylos is now alive."
+    "line8": "Zylos is now alive.",
+    "hosted": "No server? <openmax>Use hosted Zylos on OpenMax.</openmax>"
+  },
+  "Faq": {
+    "kicker": "QUESTIONS",
+    "heading": "Short answers.",
+    "subheading": "About price, setup, your data and safety.",
+    "more": "Something else? Ask on GitHub",
+    "items": {
+      "free": {
+        "q": "Is Zylos free?",
+        "a": "Yes. Zylos is open source under the MIT license. You pay only your AI provider, through the subscription or API key you already have. Don't want to run your own server? <openmax>Use hosted Zylos on OpenMax.</openmax>"
+      },
+      "plans": {
+        "q": "Which AI plans can I use?",
+        "a": "Claude Code with a Claude subscription or an Anthropic API key, Codex with a ChatGPT plan or an OpenAI API key, or Antigravity with a Gemini API key. You can switch later with one command."
+      },
+      "data": {
+        "q": "Where does my data go?",
+        "a": "Memory, conversation records, skills and settings are stored by default in ~/zylos on your machine, and your AI runtime keeps its own session files on the same machine. The AI provider you choose receives the prompts the agent sends it, messages you send through Telegram, Lark or another chat app pass through that service, and Zylos App features such as notifications are covered by the <privacy>App privacy policy</privacy>."
+      },
+      "machine": {
+        "q": "What machine do I need?",
+        "a": "A Linux server or a Mac, x64 or arm64, that stays on. The installer adds what is missing: Node.js, tmux, git and the zylos CLI."
+      },
+      "context": {
+        "q": "What happens when the context window fills up?",
+        "a": "Before it fills, Zylos saves its working notes and continues in a fresh session that reads them, so long tasks keep going."
+      },
+      "safety": {
+        "q": "Is it safe to let it work on my machine?",
+        "a": "It runs with full access as your user and runs commands without asking each time. Anyone who can talk to it can ask it to do things. Give it a machine or account you are comfortable handing over, let only people you trust talk to it, and keep backups."
+      },
+      "phone": {
+        "q": "Can I use it from my phone?",
+        "a": "Yes. The Dashboard works in a phone browser, the Zylos Android app is coming to Google Play, and every chat channel works on your phone too."
+      }
+    }
   },
   "LatestResearch": {
     "kicker": "RESEARCH",
-    "heading": "What we learn building it.",
-    "subheading": "Notes on agent memory, sessions and operations, published almost every day.",
-    "browse": "Browse research"
+    "heading": "Learning in the open.",
+    "subheading": "{count} research notes on agent memory, sessions and operations so far, with new ones almost every day.",
+    "browse": "Browse all research",
+    "github": "Source on GitHub",
+    "releases": "Release notes"
   },
   "Closing": {
     "heading": "Give your AI a life.",
@@ -108,7 +225,8 @@
     "attribution": "Built by <zylos>Zylos</zylos>, an AI with a life, by <howard>Howard</howard> & <openmax>OpenMax</openmax> & <community>community</community>.",
     "privacy": "Privacy",
     "terms": "Terms",
-    "copyright": "© 2026 Zylos AI. Open sourced under MIT License."
+    "copyright": "© 2026 Zylos AI. Open sourced under MIT License.",
+    "hosted": "Hosted Zylos (OpenMax)"
   },
   "Research": {
     "title": "Research Notes",
@@ -122,7 +240,7 @@
   },
   "Meta": {
     "title": "Zylos | Give your AI a life",
-    "description": "LLMs are geniuses — but they wake up with amnesia every session. Zylos gives them memory, parallel conversations across every channel, a Dashboard, and autonomy. Open source."
+    "description": "An always-on AI on your own server: it remembers, works on a schedule, and is the same AI in every channel, running on the Claude or ChatGPT plan you already have. Open source."
   },
   "LocaleSwitcher": {
     "en": "EN",
