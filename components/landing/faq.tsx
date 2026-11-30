@@ -1,9 +1,13 @@
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { Link } from "@/lib/i18n/navigation";
 import { openmaxZylosUrl } from "./openmax";
 import { h2, kicker, section, sub, wrap } from "./styles";
 
 // Question order on the page. Keys match Faq.items in messages.
+const linkClass =
+    "text-foreground underline decoration-border underline-offset-4 transition-colors hover:text-primary hover:decoration-primary";
+
 const questions = ["free", "plans", "data", "machine", "context", "safety", "phone"] as const;
 
 export function LandingFaq() {
@@ -42,10 +46,15 @@ export function LandingFaq() {
                                             href={openmaxZylosUrl[locale]}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="text-foreground underline decoration-border underline-offset-4 transition-colors hover:text-primary hover:decoration-primary"
+                                            className={linkClass}
                                         >
                                             {chunks}
                                         </a>
+                                    ),
+                                    privacy: (chunks) => (
+                                        <Link href="/app/privacy" className={linkClass}>
+                                            {chunks}
+                                        </Link>
                                     ),
                                 })}
                             </p>

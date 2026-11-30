@@ -85,14 +85,14 @@
     },
     "parallel": {
       "title": "Many conversations at once",
-      "description": "Every DM, group, topic and Dashboard conversation moves forward in parallel, with one identity and one memory.",
+      "description": "In multi-session mode (the default), each Telegram DM, group and forum topic, and each Dashboard conversation, moves forward in its own session, with one identity and one memory.",
       "c1": "# design (Telegram group)",
       "t1": "14:02",
       "a1": "Reviewing the new mockup now.",
-      "c2": "DM with Sam (Lark)",
+      "c2": "Dashboard · Weekly report",
       "t2": "14:02",
-      "a2": "Drafting your reply to the client.",
-      "note": "Both at the same time, same agent"
+      "a2": "Pulling this week's numbers together.",
+      "note": "Both at once, same agent (multi-session mode)"
     },
     "handoff": {
       "title": "Long tasks keep their thread",
@@ -123,7 +123,7 @@
   },
   "Own": {
     "kicker": "YOUR PLAN, YOUR SERVER",
-    "heading": "Nothing new to pay for. Nothing leaves your machine that you did not send.",
+    "heading": "Nothing new to pay for. Its memory lives on your machine.",
     "plan": {
       "title": "Runs on the AI plan you already have",
       "body": "Zylos does not charge for the AI. Sign in with your Claude or ChatGPT subscription, or use an API key.",
@@ -133,15 +133,15 @@
       "link": "AI runtimes"
     },
     "local": {
-      "title": "Stays on your server",
+      "title": "Stored on your server",
       "label": "On your server",
       "items": [
         "Memory",
-        "Conversations",
-        "Skills and settings",
-        "Files"
+        "Conversation records",
+        "Skills",
+        "Settings"
       ],
-      "body": "Everything lives in ~/zylos on your own machine. Your AI provider receives the prompts the agent sends it; chat apps carry the messages you send through them. Zylos has no server that collects your data."
+      "body": "Self-hosted Zylos keeps its memory, conversation records, skills and settings in ~/zylos on your machine by default. Some data is handled elsewhere: your AI runtime keeps its own session files on the same machine, the AI provider receives the prompts the agent sends, chat apps carry the messages sent through them, and Zylos App features such as notifications follow the <privacy>App privacy policy</privacy>."
     }
   },
   "Start": {
@@ -188,7 +188,7 @@
       },
       "data": {
         "q": "Where does my data go?",
-        "a": "Memory, conversations, skills and files stay in ~/zylos on your machine. The AI provider you choose receives the prompts the agent sends it, and messages you send through Telegram, Lark or another chat app pass through that service."
+        "a": "Memory, conversation records, skills and settings are stored by default in ~/zylos on your machine, and your AI runtime keeps its own session files on the same machine. The AI provider you choose receives the prompts the agent sends it, messages you send through Telegram, Lark or another chat app pass through that service, and Zylos App features such as notifications are covered by the <privacy>App privacy policy</privacy>."
       },
       "machine": {
         "q": "What machine do I need?",

@@ -40,7 +40,15 @@ export function LandingOwn() {
                     <div className={`${card} grid grid-cols-1 gap-6 p-6 sm:grid-cols-[1fr_200px]`}>
                         <div>
                             <h3 className="mb-2 text-[17px] font-semibold tracking-[-0.01em]">{t("local.title")}</h3>
-                            <p className="text-[14.5px] leading-relaxed text-muted-foreground">{t("local.body")}</p>
+                            <p className="text-[14.5px] leading-relaxed text-muted-foreground">
+                                {t.rich("local.body", {
+                                    privacy: (chunks) => (
+                                        <Link href="/app/privacy" className="text-foreground underline decoration-border underline-offset-4 transition-colors hover:text-primary hover:decoration-primary">
+                                            {chunks}
+                                        </Link>
+                                    ),
+                                })}
+                            </p>
                         </div>
                         <div className="self-start rounded-xl border border-border bg-muted p-3">
                             <div className="mb-2 flex items-center justify-between px-1 text-[12.5px] font-medium text-muted-foreground">
