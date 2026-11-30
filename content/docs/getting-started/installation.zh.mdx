@@ -11,6 +11,8 @@ description: 一条命令安装 Zylos，确认运行正常，以及之后如何�
 - **一个 AI 运行时的账号。** 默认使用 Claude Code，搭配 [Claude](https://claude.ai) 订阅或 Anthropic API Key。也可以改用 Codex（OpenAI）或 Antigravity（Gemini API Key），见 [AI 运行时](/zh/docs/getting-started/runtimes)。
 - **一个可信的环境。** Agent 以你的用户身份运行，拥有完整权限。任何能访问这台机器或能和 Agent 对话的人，都能让它执行命令。
 
+没有服务器，或者不想自己维护？也可以在 [OpenMax](https://openmax.com/zh-Hans/capabilities/zylos) 上直接用托管版 Zylos。
+
 缺什么安装脚本就补什么：curl、git、tmux（要求 3.2a 及以上）、Node.js 和 `zylos` CLI。如果没有 Node.js，脚本会通过 [nvm](https://github.com/nvm-sh/nvm) 安装 Node.js 24。Zylos 要求 Node.js 20.20.0 及以上。安装脚本只会替换低于 20 的 Node.js；如果你已经装了更早的 20.x 版本，请先自行升级。如果你自己管理 Node.js，请固定使用一个稳定版本：全局安装的 npm 包（包括 Zylos）是跟着安装它的那个 Node.js 版本走的，切换版本后会找不到。
 
 ## 安装
