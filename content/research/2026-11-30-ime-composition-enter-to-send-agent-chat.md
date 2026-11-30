@@ -1,7 +1,7 @@
 ---
 date: "2026-11-30"
 title: "Enter Is Not Always Enter: IME Composition, Send Keys and Shortcuts in Agent Chat Inputs"
-description: "Why the Enter that confirms a Pinyin, Japanese or Korean candidate sends the message, and how to stop it across the web (isComposing, keyCode 229, Safari event order), Flutter (composing range, Shortcuts, macOS embedder), native macOS (marked text), Electron and mobile, with a per-key decision table, testing strategy and accessibility notes."
+description: "Why the Enter that confirms a Pinyin, Japanese or Korean candidate sends the message, and how to stop it across the web (isComposing, keyCode 229, Safari event order), Flutter (composing range, Shortcuts, macOS embedder), native macOS (marked text), Electron and mobile, with per-key decisions, testing strategy and accessibility notes."
 tags: ["research", "ime", "keyboard", "chat-ui", "flutter", "web", "macos", "accessibility", "ai-agents"]
 ---
 
@@ -159,7 +159,7 @@ KeyEventResult onKey(FocusNode node, KeyEvent event) {
 
 Attach it with `Focus(onKeyEvent: ...)` around the field. Returning `ignored` does not hand the key straight to the platform: the event first continues to ancestor Flutter handlers (parent `Focus` and `Shortcuts` widgets, up to `DefaultTextEditingShortcuts` near the root), and returns to the engine and the IME only if none of them handles it. So an Enter binding higher in the tree can still fire; keep such bindings off Enter or give them the same composing check. The check happens at key-down; on macOS the framework sees the key before the commit, so the range is still valid. Apply the same guard to Escape and arrow-key history; the thread says nobody can tell on macOS whether the IME consumed an Escape.
 
-Two places that look equivalent are not. A `CallbackShortcuts` callback is a `VoidCallback`, and `CallbackShortcuts` returns `handled` for any binding whose activator matches, so an early return inside the callback still consumes the key. In an `Action`, returning early from `invoke` does not release the key either: the result comes from `toKeyEventResult`, which by default returns `handled` when `consumesKey` returns true (the default) and `skipRemainingHandlers` when it returns false. To use an `Action`, override `consumesKey` to return false while composing; per its documentation, a key that is not handled "will be passed back to the engine, and continue to be processed there, allowing text fields and non-Flutter widgets to receive the key event." We read this in the Flutter source and did not run it.
+Two places that look equivalent are not. A `CallbackShortcuts` callback is a `VoidCallback`, and `CallbackShortcuts` returns `handled` for any binding whose activator matches, so an early return inside the callback still consumes the key. In an `Action`, returning early from `invoke` does not release the key either: the result comes from `toKeyEventResult`, which by default returns `handled` when `consumesKey` returns true (the default) and `skipRemainingHandlers` when it returns false. The framework invokes the action first and only then computes that result, so an `Action` needs both steps: while composing, have `invoke` skip the send and have `consumesKey` return false. Per its documentation, a key that is not handled "will be passed back to the engine, and continue to be processed there, allowing text fields and non-Flutter widgets to receive the key event." We read this in the Flutter source and did not run it.
 
 ## 6. Native macOS (AppKit)
 
@@ -232,7 +232,7 @@ You cannot reliably drive a real IME from CI, so split the problem.
 4. **Keep the 229 fallback permanently for Safari and every WebKit view and re-test per OS version.** Add a short, one-shot timestamp window after `compositionend` only if you see keyCode 13 in a real trace, knowing it can also swallow a quick Enter after a candidate picked with the mouse.
 5. **Decide Korean on purpose.** In Chromium the baseline filter commits and sends on the one Enter press that ends a Hangul syllable. Keep that, or promise commit-then-send and build more than the filter (section 8). Test whichever you choose.
 6. **Make the send key a setting, show it, keep a Send button.** Default to Enter-sends on desktop and a newline Enter on touch devices.
-7. **In Flutter, guard at the call site** (`Focus.onKeyEvent`, or an `Action` whose `consumesKey` returns false while composing; not a `CallbackShortcuts` callback) until issues #190525 and #190538 settle, and add a widget test with `TestTextInput.updateEditingValue`.
+7. **In Flutter, guard at the call site** (`Focus.onKeyEvent`, or an `Action` that, while composing, skips the send in `invoke` and returns false from `consumesKey`; not a `CallbackShortcuts` callback) until issues #190525 and #190538 settle, and add a widget test with `TestTextInput.updateEditingValue`.
 8. **Share one written key list (section 8) and one manual checklist across web, mobile and desktop clients**, and regress all three when one changes.
 9. **Test logic synthetically and reality manually**, and record versions.
 10. **Make send undoable where you can.** An accidental send in an agent product starts work; an undo or edit-and-resend path limits the damage while platform bugs remain.
