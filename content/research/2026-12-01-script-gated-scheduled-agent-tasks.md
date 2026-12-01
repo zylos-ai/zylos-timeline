@@ -167,7 +167,7 @@ On a wake, the script's stdout is the model's input. Treat it as an evidence pac
 
 A condition that remains true on every run (the disk stays at 91% for a week) wakes the model every 15 minutes unless the gate remembers. Options, from simple to elaborate:
 
-1. **Wake on transition.** Keep a small state file; wake only when the set of offending items changes. The example in section 4.5 stores a fingerprint of the offending mount points and the time of the last delivered wake. While the same fingerprint stays deduplicated and silent, both values are kept unchanged.
+1. **Wake on transition.** Keep a small state file; wake only when the set of offending items changes. The example in section 4.5 stores a fingerprint of the offending mount points and the time of the last delivered wake. The stored key also carries the severity, so a finding that turns urgent wakes the model again. While the same key stays deduplicated and silent, both values are kept unchanged.
 2. **Re-notify on a schedule.** Same fingerprint, but wake again after an interval (6 hours in the example), measured from the last delivered wake, so that "handled but not resolved" does not stay invisible forever. Prometheus separates the two concerns explicitly: `for` delays firing until the condition has held, and Alertmanager handles deduplication, grouping and inhibition downstream [12][13].
 3. **Clear on recovery, and only on recovery.** When a valid check reports that the condition has returned to normal, delete the state, so a recurrence wakes the model again. A check that failed is not a recovery: it must leave the state alone, or the next real finding after a flaky `df` would look new while the old one was never resolved. Prometheus's `keep_firing_for` addresses a related problem (flapping and false resolutions from missing data) by holding the alert open for a while after the condition clears [12]. A gate that flaps around its threshold needs hysteresis in the same spirit: wake at 85%, clear at 80%. The example omits hysteresis to stay short.
 4. **Debounce transient failures where the cost of delay is low.** Kubernetes uses consecutive-failure thresholds [7]. For a network keep-alive, require two consecutive failures. For a disk, do not wait.
@@ -241,17 +241,17 @@ case $kind in
   ok) rm -f "$dir/state"; ping "" ;;   # only a valid all-clear clears the state
   gate-failure)                        # state untouched: a failed check is not a recovery
     ping /fail; send_wake "gate-failure exit=$rc" "$(tail -c 2000 "$dir/stderr")" ;;
-  *) if [[ $fp == "$old_fp" ]] && (( now - old_at < RENOTIFY )); then
+  *) if [[ $kind:$fp == "$old_fp" ]] && (( now - old_at < RENOTIFY )); then  # finding -> urgent wakes again
        ping ""                          # same fact, already delivered: quiet, keep state
      elif send_wake "$kind" "$out"; then
-       echo "$fp $now" > "$dir/state.tmp" && mv "$dir/state.tmp" "$dir/state"; ping ""
+       echo "$kind:$fp $now" > "$dir/state.tmp" && mv "$dir/state.tmp" "$dir/state"; ping ""
      else
        ping /fail; exit 1               # not delivered: state unchanged, next run retries
      fi ;;
 esac
 ```
 
-We ran both scripts against faked `df` output, a fake delivery command and a fake ping endpoint. The behavior matched the design. A new finding was delivered and only then recorded. The same finding 15 minutes later stayed silent with its fingerprint and timestamp unchanged. A `df` failure and a malformed `df` line each woke the agent as a gate failure, sent `/fail`, and left the state alone. After 6 hours the same finding was re-sent. A failed delivery sent `/fail`, left the state unchanged, and was retried successfully on the next run. A valid all-clear deleted the state. A check that ignored TERM was killed at limit plus grace (exit 137), and one that caught TERM and exited 0 was still reported as a timeout (exit 124). A record that did not match its exit code (`ok` with exit 1, exit 0 with no record, `set -e` dying before the record) was a gate failure every time. Two limits of the sketch: a persistent gate failure wakes the agent on every run until fixed (it could be deduplicated the same way, keyed on the exit code), and the 60-second limit and 6-hour interval would be per-task settings in practice.
+We ran both scripts against faked `df` output, a fake delivery command and a fake ping endpoint. The behavior matched the design. A new finding was delivered and only then recorded. The same finding 15 minutes later stayed silent with its fingerprint and timestamp unchanged. A `df` failure and a malformed `df` line each woke the agent as a gate failure, sent `/fail`, and left the state alone. After 6 hours the same finding was re-sent, and a finding on the same mount that turned urgent within those 6 hours woke the agent again. A failed delivery sent `/fail`, left the state unchanged, and was retried successfully on the next run. A valid all-clear deleted the state. A check that ignored TERM was killed at limit plus grace (exit 137), and one that caught TERM and exited 0 was still reported as a timeout (exit 124). A record that did not match its exit code (`ok` with exit 1, exit 0 with no record, `set -e` dying before the record) was a gate failure every time. Two limits of the sketch: a persistent gate failure wakes the agent on every run until fixed (it could be deduplicated the same way, keyed on the exit code), and the 60-second limit and 6-hour interval would be per-task settings in practice.
 
 ### 4.6 Where the threshold logic belongs
 
