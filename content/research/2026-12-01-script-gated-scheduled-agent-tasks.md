@@ -151,7 +151,7 @@ Why this shape:
 - **Timeout codes need no special handling.** GNU `timeout` exits 124 when the command times out, 125 if `timeout` itself fails, 126 if the command "cannot be invoked", 127 if it "cannot be found", and 137 for a KILL signal [18]. With the record rule, all of them are gate failures without per-code logic, and so is a 0, 1 or 2 that arrives without its record.
 - **Why two non-zero codes?** In Nagios the difference between 1 and 2 is severity. For a gate, the minimal useful version is that both wake the model. A second code is justified only if the system uses it, for example to choose how loud the notification is or whether the wake interrupts or queues. Without that, it is complexity with no consumer.
 
-**How one deployed scheduler compares.** This article grew out of the script tasks in Zylos Core's scheduler. Its documented behavior in the installed version, 1.0.0-beta.21, matches the public documentation at a pinned commit [36], and it is simpler than the contract above. The scheduler runs the command with `/bin/sh -c`. Exit 0 records success silently. On failure or timeout it sends the agent one message with the command, the result and the last 4 KiB of combined output. It reads no result record and defines no separate severity for 1 and 2, so a crash and a finding arrive in the same kind of message and can only be told apart by reading the output. At timeout or shutdown it sends SIGTERM to the script's process group and SIGKILL one second later, which matches the supervisor-owned timeout with a kill fallback described above. One path is silent by design: on shutdown, or when startup finds an interrupted script run, it records the run as `failed` with `INTERRUPTED`, does not repeat it, and does not wake the agent [36]. The proposal in this section is therefore not that system's current behavior. On that scheduler, the wrapper in section 4.5 would supply the record check, labelling and dedup, and the scheduler's own wake on a non-zero exit would remain the path for the wrapper's failures. Some scheduler failures need monitoring outside the scheduler: interrupted runs, which are recorded but wake no one; a scheduler that is not running at all; and a wake message that is never delivered (the documentation does not say whether a failed send is retried). The external dead-man heartbeat of section 4.4 covers these, provided it runs off the host.
+**How one deployed scheduler compares.** This article grew out of the script tasks in Zylos Core's scheduler. Its documented behavior in the installed version, 1.0.0-beta.21, matches the public documentation at a pinned commit [36], and it is simpler than the contract above. The scheduler runs the command with `/bin/sh -c`. Exit 0 records success silently. On failure or timeout it sends the agent one message with the command, the result and the last 4 KiB of combined output. It reads no result record and defines no separate severity for 1 and 2, so a crash and a finding arrive in the same kind of message and can only be told apart by reading the output. At timeout or shutdown it sends SIGTERM to the script's process group and SIGKILL one second later, which matches the supervisor-owned timeout with a kill fallback described above. One path is silent by design: on shutdown, or when startup finds an interrupted script run, it records the run as `failed` with `INTERRUPTED`, does not repeat it, and does not wake the agent [36]. The proposal in this section is therefore not that system's current behavior. On that scheduler, the wrapper in section 4.5 would supply the record check, labelling and dedup, and the scheduler's own wake on a non-zero exit would remain the path for the wrapper's failures. Some scheduler failures need monitoring outside the scheduler: interrupted runs, which are recorded but wake no one; a scheduler that is not running at all; and a wake that never reaches the agent's queue. For the last one the documentation is explicit: the scheduler keeps the script outcome, makes a single wake-up attempt, and appends any delivery error to the run's history [37], so a failed send is recorded, not retried. The external dead-man heartbeat of section 4.4, run off the host, covers a scheduler that stops, interrupted runs (no completed check, so no ping) and wakes that fail to enqueue, provided the ping is tied to delivery as in section 4.5. It cannot see a wake that was enqueued and never consumed; that needs monitoring of the queue or of the agent that reads it.
 
 ### 4.2 What the script passes to the model
 
@@ -159,7 +159,7 @@ On a wake, the script's stdout is the model's input. Treat it as an evidence pac
 
 - **Say why the model was woken, in the first line.** "disk-gate: 2 filesystems at or above 85%" is better than raw `df` output. This is the Nagios rule that a plugin should say whether a service is working or why not [1], but at a few hundred characters rather than 80.
 - **Include the facts the model needs to avoid re-gathering them, and identifiers for the rest.** This is the context-engineering trade-off Anthropic describes: data retrieved up front is faster, lightweight identifiers let the agent load more just in time, and the most effective agents might use a hybrid of the two [34]. For a PR poll, pass the PR number, title, author, what changed since last run and the review state, not the diff; the agent can fetch the diff if it decides to look.
-- **Bound the size, and say when you truncated.** Claude Code caps hook-injected context at 10,000 characters and substitutes a file path and a 2,000-character preview beyond that [20], a reasonable shape to copy. Cap the number of items and print "and 37 more" so the model knows the list is partial. Cut only after reading and validating the whole input. Under `pipefail`, a pipeline takes the status of its last failing command [19], so `producer | head -n 20` can fail when `head` exits early and the producer is killed by SIGPIPE: in a local test, `seq 1 1000000 | head -n 20` returned 141 while a short input returned 0. The example in section 4.5 captures the full `df` output, validates it, and only then keeps the first 20 items. Unbounded output turns a cheap gate into the context flood it was meant to prevent.
+- **Bound the size, and say when you truncated.** Claude Code caps hook-injected context at 10,000 characters and substitutes a file path and a 2,000-character preview beyond that [20], a reasonable shape to copy. Cap the number of items and print "and 37 more" so the model knows the list is partial. Cut only after reading and validating the whole input. Under `pipefail`, a pipeline takes the status of its last failing command [19], so `producer | head -n 20` can fail when `head` exits early and the producer is killed by SIGPIPE: in a local test, `seq 1 1000000 | head -n 20` returned 141 while a short input returned 0. The example in section 4.5 captures the full `df` output, validates it, and only then keeps the first 20 items; its supervisor also caps every packet at 8,000 bytes and appends a note giving the original size. Unbounded output turns a cheap gate into the context flood it was meant to prevent.
 - **Plain text with stable labels is enough.** The reader is a model. Key-value lines and one item per line are easy for both the model and a human skimming the log. JSON adds quoting failures for little benefit unless another program also consumes the output. The one machine-read line is the result record.
 - **Separate evidence from instruction.** The script reports what it found. Whether the finding matters, and what to do, is the model's job. A script that prints "please restart the service" has smuggled judgment into code, and has also made the packet an instruction source, which raises the injection stakes if the gathered data includes text written by others (a feedback queue, PR titles). Treat gathered text from third parties as data, as the companion article on push-triggered sync argues for push payloads.
 
@@ -187,20 +187,26 @@ Prompt-based tasks failed visibly: the agent said something odd or nothing arriv
 
 ### 4.5 A worked example: a disk gate and its supervisor
 
-The example has two parts. `disk-gate.sh` only checks: it prints evidence and, as its last line, a result record. `gate-run.sh` is the supervisor, shared by all gated tasks: it owns the lock, the timeout, the record check, the dedup state, the wake and the heartbeat. `WAKE_CMD` stands for whatever delivers a message to the agent; it must exit 0 only after the message is durably enqueued. `HC_URL` is the task's Healthchecks-style ping URL.
+The example has two parts. `disk-gate.sh` only checks: it prints evidence and, as its last line, a result record. `gate-run.sh` is the supervisor, shared by all gated tasks: it owns the lock, the timeouts, the record check, the size cap, the dedup state, the wake and the heartbeat. `WAKE_CMD` stands for whatever delivers a message to the agent; it must exit 0 only after the message is durably enqueued, and the supervisor gives it 30 seconds. `HC_URL` is the task's Healthchecks-style ping URL. The supervisor treats its own failures (a lock error other than contention, an unreadable clock, a state file it cannot read, replace or remove) as failures too: it tries a bounded wake, sends `/fail` and exits non-zero, rather than reporting success.
 
 ```bash
 #!/bin/bash
 # disk-gate.sh: check only. Evidence on stdout, then one result record as the last line.
 set -euo pipefail
+export LC_ALL=C                 # fixed df headers and number format
 WARN=85 URGENT=95 MAX_ITEMS=20
 # Read the whole input first; if df fails, the script ends here with no result record.
 raw=$(df -P -x tmpfs -x devtmpfs -x squashfs)
-# validate before comparing: a header, at least one row, an integer use% on every row
+# Validate before comparing: the POSIX header, then on every row three integer columns,
+# an integer use% and a non-empty mount point. One bad row fails the whole check.
 rows=$(printf '%s\n' "$raw" | awk '
-  NR == 1 { if ($1 != "Filesystem") exit 3; next }
-  { u = $5; sub(/%$/, "", u); if (u !~ /^[0-9]+$/) exit 3
-    m = $0; for (i = 0; i < 5; i++) sub(/^[^ ]+ +/, "", m); print u, m; n++ }
+  NR == 1 { if ($1 != "Filesystem" || $NF != "on") exit 3; next }
+  { if (NF < 6 || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ || $4 !~ /^[0-9]+$/ ||
+        $5 !~ /^[0-9]+%$/) exit 3
+    u = $5; sub(/%$/, "", u)
+    m = $0; for (i = 0; i < 5; i++) sub(/^[^ ]+ +/, "", m)
+    if (m == "") exit 3
+    print u, m; n++ }
   END { if (n == 0) exit 3 }') || { echo "disk-gate: unparseable df output" >&2; exit 3; }
 hits=$(printf '%s\n' "$rows" | awk -v w="$WARN" '$1 >= w' | sort -k1,1nr)
 if [ -z "$hits" ]; then echo "gate-result: ok"; exit 0; fi
@@ -217,41 +223,60 @@ echo "gate-result: finding fp=$fp"; exit 1
 
 ```bash
 #!/bin/bash
-# gate-run.sh TASK SCRIPT: the supervisor. Owns the timeout, result check, dedup state,
-# wake and heartbeat. WAKE_CMD must exit 0 only after the wake is durably enqueued.
-# HC_URL is the task's Healthchecks-style ping URL. Exits non-zero only if a wake was lost.
+# gate-run.sh TASK SCRIPT: the supervisor. Owns the lock, timeouts, result check, dedup
+# state, wake and heartbeat. WAKE_CMD must exit 0 only after the wake is durably enqueued.
+# HC_URL is the task's Healthchecks-style ping URL. A non-zero exit means a wake was not
+# delivered or the supervisor itself failed; whatever runs this script should alert on it.
 set -uo pipefail
+export LC_ALL=C                 # byte-based truncation below
 task=$1 script=$2 dir=${GATE_STATE_DIR:-$HOME/.gate}/$1
-RENOTIFY=$((6 * 3600))
-mkdir -p "$dir"
-exec 9>"$dir/lock"
-flock -n 9 || exit 0      # one run at a time; the lock covers state read, wake and state commit
+RENOTIFY=$((6 * 3600)) MAX_BYTES=8000
+wake() { timeout -k 5s 30s "$WAKE_CMD" "$task" "$1" "$2"; }   # bounded delivery
+ping() { curl -fsS -m 10 -o /dev/null "$HC_URL$1" || :; }      # a lost ping shows as Late
+die() {   # the supervisor itself failed: try to wake (bounded), then report, then stop
+  wake "supervisor-failure" "$1" || :; ping /fail; exit 1
+}
+mkdir -p "$dir" && exec 9>"$dir/lock" || die "cannot open lock in $dir"
+flock -n -E 75 9; lrc=$?
+if (( lrc == 75 )); then exit 0; fi          # another run holds the lock: normal overlap
+(( lrc == 0 )) || die "flock failed with $lrc"
+# The lock is held from here on: state read, wake and state commit.
+now=$(date +%s) && [[ $now =~ ^[0-9]+$ ]] || die "clock unreadable"
+old_key= old_at=0
+if [[ -e $dir/state || -L $dir/state ]]; then
+  [[ -f $dir/state ]] && read -r old_key old_at < "$dir/state" && [[ $old_at =~ ^[0-9]+$ ]] ||
+    die "state file $dir/state unreadable or malformed"
+fi
 out=$(timeout -k 5s 60s "$script" 2>"$dir/stderr"); rc=$?
 rec=${out##*$'\n'}        # last line of stdout
 if   [[ $rc == 0 && $rec == "gate-result: ok" ]]; then kind=ok
 elif [[ $rc == 1 && $rec =~ ^gate-result:\ finding\ fp=([0-9a-f]{16})$ ]]; then kind=finding
 elif [[ $rc == 2 && $rec =~ ^gate-result:\ urgent\ fp=([0-9a-f]{16})$ ]]; then kind=urgent
 else kind=gate-failure; fi
-fp=${BASH_REMATCH[1]:-}
-send_wake() { "$WAKE_CMD" "$task" "$1" "$2"; }
-ping() { curl -fsS -m 10 --retry 3 -o /dev/null "$HC_URL$1" || :; }  # a lost ping shows as Late
-read -r old_fp old_at 2>/dev/null < "$dir/state" || { old_fp=; old_at=0; }
-now=$(date +%s)
+key=$kind:${BASH_REMATCH[1]:-}   # severity is part of the key: finding -> urgent wakes again
+if (( ${#out} > MAX_BYTES )); then   # bound the packet; say that it was cut
+  out="${out:0:MAX_BYTES}"$'\n'"[evidence truncated at $MAX_BYTES of ${#out} bytes]"
+fi
 case $kind in
-  ok) rm -f "$dir/state"; ping "" ;;   # only a valid all-clear clears the state
-  gate-failure)                        # state untouched: a failed check is not a recovery
-    ping /fail; send_wake "gate-failure exit=$rc" "$(tail -c 2000 "$dir/stderr")" ;;
-  *) if [[ $kind:$fp == "$old_fp" ]] && (( now - old_at < RENOTIFY )); then  # finding -> urgent wakes again
-       ping ""                          # same fact, already delivered: quiet, keep state
-     elif send_wake "$kind" "$out"; then
-       echo "$kind:$fp $now" > "$dir/state.tmp" && mv "$dir/state.tmp" "$dir/state"; ping ""
+  ok)  # only a valid all-clear clears the state
+    rm -f -- "$dir/state" || die "cannot clear $dir/state"; ping "" ;;
+  gate-failure)  # state untouched: a failed check is not a recovery; wake first, then report
+    wake "gate-failure exit=$rc" "$(tail -c 2000 "$dir/stderr")"; w=$?; ping /fail; exit $w ;;
+  *) if [[ $key == "$old_key" ]] && (( now - old_at < RENOTIFY )); then
+       ping ""                                   # same fact, already delivered: quiet
+     elif wake "$kind" "$out"; then
+       # The wake is enqueued. If the state cannot be committed, the next run delivers it
+       # again (a duplicate, never a loss) and the supervisor reports itself as failed.
+       printf '%s %s\n' "$key" "$now" > "$dir/state.tmp" &&
+         mv -fT -- "$dir/state.tmp" "$dir/state" || { ping /fail; exit 1; }
+       ping ""
      else
-       ping /fail; exit 1               # not delivered: state unchanged, next run retries
+       ping /fail; exit 1                        # not delivered: state unchanged, retry next run
      fi ;;
 esac
 ```
 
-We ran both scripts against faked `df` output, a fake delivery command and a fake ping endpoint. The behavior matched the design. A new finding was delivered and only then recorded. The same finding 15 minutes later stayed silent with its fingerprint and timestamp unchanged. A `df` failure and a malformed `df` line each woke the agent as a gate failure, sent `/fail`, and left the state alone. After 6 hours the same finding was re-sent, and a finding on the same mount that turned urgent within those 6 hours woke the agent again. A failed delivery sent `/fail`, left the state unchanged, and was retried successfully on the next run. A valid all-clear deleted the state. A check that ignored TERM was killed at limit plus grace (exit 137), and one that caught TERM and exited 0 was still reported as a timeout (exit 124). A record that did not match its exit code (`ok` with exit 1, exit 0 with no record, `set -e` dying before the record) was a gate failure every time. Two limits of the sketch: a persistent gate failure wakes the agent on every run until fixed (it could be deduplicated the same way, keyed on the exit code), and the 60-second limit and 6-hour interval would be per-task settings in practice.
+We ran both scripts against faked `df` output, a fake delivery command and a fake ping endpoint. The behavior matched the design. A new finding was delivered and only then recorded. The same finding 15 minutes later stayed silent with its fingerprint and timestamp unchanged. A `df` failure and a malformed `df` line (a missing column, a non-numeric size) each woke the agent as a gate failure, sent `/fail`, and left the state alone. After 6 hours the same finding was re-sent, and a finding on the same mount that turned urgent within those 6 hours woke the agent again. A failed delivery sent `/fail`, left the state unchanged, and was retried successfully on the next run; a delivery command that hung was cut off after 30 seconds and treated the same way. A valid all-clear deleted the state. A check that ignored TERM was killed at limit plus grace (exit 137), and one that caught TERM and exited 0 was still reported as a timeout (exit 124). A record that did not match its exit code (`ok` with exit 1, exit 0 with no record, `set -e` dying before the record) was a gate failure every time. A lock command that failed for a reason other than contention, a state file replaced by a directory, and a state commit that failed after delivery each ended with `/fail` and a non-zero exit instead of a success ping; in the last case the next run delivers the wake again, a duplicate rather than a loss. A 30 KB packet with a valid record reached the delivery command cut to 8,000 bytes plus the truncation note. Two limits of the sketch: a persistent gate failure wakes the agent on every run until fixed (it could be deduplicated the same way, keyed on the exit code), and the limits (60 seconds for the check, 30 for delivery, 6 hours between repeats, 8,000 bytes) would be per-task settings in practice.
 
 ### 4.6 Where the threshold logic belongs
 
@@ -337,7 +362,8 @@ The trade-off underneath all of these: a prompt-based task spends tokens for rob
 **Dedup**
 - [ ] State keyed on a fingerprint of the condition; kept unchanged while a repeat is suppressed; wake on change; re-notify after a stated interval; hysteresis for flapping values.
 - [ ] State cleared only by a validated all-clear, never by a failed check.
-- [ ] One lock covers state read, wake delivery and state commit; state written only after a durable-enqueue acknowledgement; a failed delivery is retried on the next run; handling idempotent.
+- [ ] One lock covers state read, wake delivery and state commit; delivery has its own time limit; state written only after a durable-enqueue acknowledgement; a failed delivery is retried on the next run; handling idempotent.
+- [ ] The supervisor's own failures (lock error other than contention, unreadable clock, state it cannot read or replace) end in a failure signal and a non-zero exit, never a success ping.
 
 **Staleness**
 - [ ] External dead-man heartbeat with period and grace set per task: success ping only for a valid check whose wake (if any) was delivered, an explicit failure signal for gate failures and failed deliveries.
@@ -396,5 +422,6 @@ Operations engineering has long separated detection from response: a cheap, dete
 34. Anthropic. [Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents).
 35. Anthropic. [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) (5-minute lifetime and refresh, write and read multipliers, per-model prices).
 36. Zylos Core. [Scheduler skill: Script tasks](https://github.com/zylos-ai/zylos-core/blob/06dbb6848bd5f971ba2118e54ce292b7f74b9a20/skills/scheduler/SKILL.md#script-tasks) (pinned commit; matches the documentation shipped with version 1.0.0-beta.21: silent exit 0, one wake message on failure or timeout with the last 4 KiB of output, SIGTERM then SIGKILL after one second, `INTERRUPTED` runs recorded without a wake).
+37. Zylos Core. [Scheduler skill: history](https://github.com/zylos-ai/zylos-core/blob/06dbb6848bd5f971ba2118e54ce292b7f74b9a20/skills/scheduler/references/query.md#history) (same pinned commit: script result codes, wake-up errors appended to history, a single wake-up attempt).
 
 Companion articles in this section: *Find Candidates with Code, Judge with the Model* (2026-11-28) and *Push as a Hint, Not a Message* (2026-11-29).
