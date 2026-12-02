@@ -12,7 +12,7 @@ zylos status          # Agent state, PM2 services, free disk space
 zylos doctor          # Diagnose and repair
 ```
 
-`zylos doctor` checks the system, the AI runtime and its authentication, the services, the channels and available updates. When it finds problems and Claude Code is the active, signed-in runtime, it hands them to Claude Code to fix and then checks again; on other runtimes it prints manual fix hints. Use `zylos doctor --check` to skip the AI-assisted repair. It can still tighten the permissions of `~/zylos/.env` if other users can read it.
+`zylos doctor` checks the system, the AI runtime and its authentication, the services, the channels and available updates. When it finds problems and Claude Code is the active, signed-in runtime with autonomous mode accepted, it hands them to Claude Code to fix and then checks again; on other runtimes it prints manual fix hints. Use `zylos doctor --check` to skip the AI-assisted repair. It can still tighten the permissions of `~/zylos/.env` if other users can read it.
 
 ## Where the logs are
 
@@ -32,7 +32,7 @@ To watch the agent itself, run `zylos attach` (detach with Ctrl+B, then D).
 Run these checks after `zylos upgrade --self`, and after any upgrade you are unsure about.
 
 1. **Core services.** `zylos status` must show all four core services `online`: `scheduler`, `c4-dispatcher`, `activity-monitor` and `zylos-dashboard`. `caddy` is optional.
-2. **Database version.** For 1.0, the scheduler database must print `3` (requires the SQLite command-line tool):
+2. **Database version.** For 1.0, the scheduler database must print `4` (requires the SQLite command-line tool):
 
    ```bash
    sqlite3 -readonly "${ZYLOS_DIR:-$HOME/zylos}/scheduler/scheduler.db" 'PRAGMA user_version;'
@@ -44,7 +44,7 @@ Run these checks after `zylos upgrade --self`, and after any upgrade you are uns
    curl --fail --location http://127.0.0.1:3470/
    ```
 
-If a service is not online, run `pm2 restart <name>` and check `zylos status` again. If the upgrade output reported Dashboard as degraded, follow the next step it printed. If you upgraded with `npm install -g` instead of `zylos upgrade --self`, run `zylos init` to finish the setup, then repeat the checks.
+If a service is not online, run `pm2 restart <name>` and check `zylos status` again. If the upgrade output reported Dashboard as degraded, follow the next step it printed. If you upgraded with `npm install -g` instead of `zylos upgrade --self`, finish the setup as described in [Installation](/docs/getting-started/installation#upgrading), then repeat the checks.
 
 For upgrade commands and interrupted upgrades, see [Managing Components](/docs/components/managing-components#upgrade-zylos-itself).
 
@@ -64,6 +64,8 @@ If `zylos status` shows no services, start them:
 ```bash
 zylos start
 ```
+
+This means starting at boot is not set up. Run `zylos init` again to set it up.
 
 ## Forgotten Dashboard password
 

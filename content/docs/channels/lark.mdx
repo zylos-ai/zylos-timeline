@@ -114,12 +114,14 @@ To use the bot in a group:
 2. Search for your app and add it.
 3. @mention the bot to talk to it.
 
-Each group, and each topic in a group, gets its own session. See [Sessions](/docs/architecture/sessions).
+Each group gets its own session, and so does each topic (a message thread) in a group. Ordinary replies and quotes outside a topic stay in the group's session. See [Sessions](/docs/architecture/sessions).
 
 Group modes:
 
 - `mention`: the bot answers only when @mentioned
 - `smart`: the bot receives all user messages in the group, without an @mention. This needs the `im:message.group_msg` permission from [Step 3](#step-3-grant-permissions); without it, Lark delivers only the messages that @mention the bot.
+
+In both modes, only the owner and the members in the group's `allowFrom` list (user IDs or open IDs) can talk to the bot. An empty list or `*` lets every member in.
 
 ## Who can talk to the bot
 
@@ -146,11 +148,11 @@ $ADM list-groups
 $ADM add-group <chat_id> <name> [mention|smart]
 $ADM remove-group <chat_id>
 $ADM set-group-policy <disabled|allowlist|open>
-$ADM set-group-allowfrom <chat_id> <id1,id2>   # Allowed senders in one group
+$ADM set-group-allowfrom <chat_id> <id1> [id2 ...]   # Allowed senders in one group (space-separated)
 $ADM help                                      # All commands
 ```
 
-Restart the service after changes: `pm2 restart zylos-lark`.
+Access changes take effect without a restart: the service reloads its configuration file. Changing the credentials in `~/zylos/.env`, `transport` or `webhook_port` needs `pm2 restart zylos-lark`.
 
 ## Lark documents and other tools
 
@@ -195,7 +197,7 @@ Steps:
 
 ![Event subscription](/docs/images/lark-events.png)
 
-Caddy forwards `/lark/webhook` to the component's local listener on port `3457`. `zylos add lark` adds this route automatically, so you never expose port 3457.
+Caddy forwards `/lark/webhook` to the component's local listener on port `3457`. `zylos add lark` adds this route automatically when Zylos manages Caddy on this machine and the route is applied successfully, so you never expose port 3457. Otherwise the install output reports the route step as skipped or failed, or, when Zylos-managed Caddy is not available, prints the route to add by hand. Check the install output.
 
 **Behind Cloudflare with Flexible SSL**, Caddy's automatic HTTPS causes a redirect loop. Either set Cloudflare's SSL mode to **Full** (recommended), or run `zylos config set protocol http`.
 
@@ -216,7 +218,13 @@ Caddy forwards `/lark/webhook` to the component's local listener on port `3457`.
 
 **Wrong App ID or Secret**
 
-Correct `LARK_APP_ID` and `LARK_APP_SECRET` in `~/zylos/.env`, then run `pm2 restart zylos-lark`.
+Correct `LARK_APP_ID` and `LARK_APP_SECRET` in `~/zylos/.env`, then run `pm2 restart zylos-lark`. The restart does not update the credentials of `lark-cli`, which the agent uses for Lark documents and other tools. Sync them as well:
+
+```bash
+node -e "import('$HOME/zylos/.claude/skills/lark/hooks/post-install-shared.js').then(m => m.syncCredentialsToLarkCli())"
+```
+
+If the App ID changed, users who logged in with `lark-cli auth login` need to log in again.
 
 **Webhook verification fails** (webhook mode only)
 

@@ -26,6 +26,8 @@ For an unattended install, pass the choices as flags: `--domain agent.example.co
 
 **Before you start,** point the domain's DNS record at the server and make sure ports 80 and 443 are reachable from the internet. Let's Encrypt needs them to issue the certificate.
 
+**Local or private address.** If the domain you give is `localhost` or a private IP address (for example `192.168.1.10`), `zylos init` serves plain HTTP on port 3800 and requests no certificate. Dashboard is then at `http://<address>:3800/dashboard/`.
+
 `zylos init` is safe to run again. Run it later to add a domain or repair the setup.
 
 ## Dashboard routing

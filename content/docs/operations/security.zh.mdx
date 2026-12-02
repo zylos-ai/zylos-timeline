@@ -7,7 +7,9 @@ Zylos Agent 会自主行动：执行命令、修改文件、发送消息。因�
 
 ## Agent 能做什么
 
-Agent 以安装 Zylos 的那个系统用户的权限运行。默认情况下它无需逐项授权（`~/zylos/.env` 中 `CLAUDE_BYPASS_PERMISSIONS=true`），这个账号能做的事它都能做。
+Agent 以安装 Zylos 的那个系统用户的权限运行。本机安装时，Zylos 启动 Agent 会话会给运行时（Claude Code、Codex 或 Antigravity）加上该运行时跳过审批提示的选项。因此 Agent 能做什么，受这个账号的操作系统权限限制，而不是靠逐项授权提示。
+
+Docker 镜像不同：容器的启动脚本在启动 Agent 会话时会读取 `CLAUDE_BYPASS_PERMISSIONS` 和 `CODEX_BYPASS_PERMISSIONS`（默认都是 `true`）。详见[配置](/zh/docs/components/configuration#环境文件zylosenv)。
 
 请据此对待这个账号：给 Zylos 使用专门的机器或系统用户，不要让这个账号拥有你不愿交给 Agent 的权限。
 
@@ -40,7 +42,7 @@ Agent 以安装 Zylos 的那个系统用户的权限运行。默认情况下它�
 | `allowlist` | 所有者和获准的用户 |
 | `open` | 任何人 |
 
-群聊另有独立的策略（默认 `allowlist`：仅已配置的群）。在这些渠道上，**第一个给机器人发消息的人（Lark 上是第一条私聊消息）会成为它的所有者**，所以安装后请立即由你本人先发消息。
+群聊另有独立的策略（默认 `allowlist`：仅已配置的群）。在这些渠道上，机器人在第一次被认领时记录所有者。**安装渠道后，请立即由你本人私聊机器人，确认自己已被记为所有者，再把它拉进任何群。**
 
 修改访问权限可以直接告诉 Agent（“把 @alice 加到 Telegram 白名单”），也可以用组件的管理命令。详见 [Telegram](/zh/docs/channels/telegram) 和 [Lark](/zh/docs/channels/lark)。
 

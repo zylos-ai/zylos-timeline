@@ -77,12 +77,12 @@ Zylos 保存的所有内容都在 `~/zylos/` 下：
 ```
 ~/zylos/
 ├── .env                    # 设置和凭据（TZ、域名、API key）
-├── ZYLOS.md                # 你自己的常驻指令；升级时不会被覆盖
 ├── .zylos/                 # Core 配置（config.json、components.json）
 ├── .claude/skills/         # 技能：内置技能和已安装组件
 ├── components/<name>/      # 每个组件自己的配置、数据和日志
 ├── custom-hooks/session-start/  # 可选：注入每个会话的常驻指令
 ├── memory/                 # 共享记忆
+│   └── ZYLOS.md            # 你自己的常驻指令；升级时不会被覆盖
 ├── comm-bridge/            # C4 数据库（c4.db）
 ├── scheduler/              # 调度器数据库（scheduler.db）
 ├── activity-monitor/       # 守护进程状态、日志和各会话的运行数据

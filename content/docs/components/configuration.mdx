@@ -13,7 +13,7 @@ Most settings can be changed by asking the agent ("Set the Telegram DM policy to
 | Core settings: domain, protocol, notification language, alert target | `~/zylos/.zylos/config.json` | `zylos config` |
 | A component's settings | `~/zylos/components/<name>/config.json` | Ask the agent, the component's admin CLI, or edit the file |
 | Dashboard's port and bind address | `~/zylos/components/dashboard/config.json` | Edit the file |
-| Your own standing instructions for the agent | `~/zylos/ZYLOS.md` | Edit the file, or ask the agent |
+| Your own standing instructions for the agent | `~/zylos/memory/ZYLOS.md` | Edit the file, or ask the agent |
 | Installed components | `~/zylos/.zylos/components.json` | Managed by the CLI; do not edit |
 
 ## Environment file: `~/zylos/.env`
@@ -44,8 +44,8 @@ TZ=America/New_York
 | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` | Claude Code credentials and optional custom endpoint |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL` | Codex credentials and optional custom endpoint |
 | `HTTP_PROXY`, `HTTPS_PROXY` | Proxy for outbound connections |
-| `CLAUDE_BYPASS_PERMISSIONS` | `true` (default) lets the agent work unattended without permission prompts |
-| `CODEX_BYPASS_PERMISSIONS` | Set to `false` to opt out of Zylos's unattended defaults for Codex |
+| `CLAUDE_BYPASS_PERMISSIONS` | Docker image only: whether the container's start script launches Claude Code with its approval-bypass option (default `true`). Not a switch for native sessions |
+| `CODEX_BYPASS_PERMISSIONS` | Docker image: the same for Codex. On native installations, `false` stops Zylos from writing its unattended permission defaults into the Codex project configuration; permission settings you set yourself in that configuration are kept either way. Not a switch for how native sessions are launched |
 
 To raise GitHub rate limits for `zylos add` and `zylos upgrade`, export a read-only `GITHUB_TOKEN` (or `GH_TOKEN`) in the shell that runs them; the CLI reads the environment, not `~/zylos/.env`.
 
@@ -88,7 +88,7 @@ Each component keeps its settings in `~/zylos/components/<name>/config.json`, fo
 
 A component declares the values it needs at install time. Depending on the component, `zylos add` stores them in `~/zylos/.env` (Telegram and Lark do this) or in the component's own `config.json`.
 
-After editing a component's files by hand, restart its service:
+Some components, such as Telegram and Lark, pick up changes to their `config.json` without a restart; values in `~/zylos/.env` are read when the service starts. When in doubt, restart its service after editing by hand:
 
 ```bash
 pm2 restart zylos-<name>
@@ -104,7 +104,9 @@ The file holds only a hash of the Dashboard password; never edit it there. Use `
 
 ## Custom instructions
 
-The agent's instructions file (for example `~/zylos/CLAUDE.md` on Claude Code) is assembled from Zylos's system instructions and your own `~/zylos/ZYLOS.md`. The system part is replaced during upgrades; `ZYLOS.md` is never overwritten. Put your own standing instructions there.
+The agent's instructions file (for example `~/zylos/CLAUDE.md` on Claude Code) is assembled from Zylos's system instructions and your own `~/zylos/memory/ZYLOS.md`. The system part is replaced during upgrades; `ZYLOS.md` is never overwritten. Put your own standing instructions there.
+
+Before 1.0 this file was `~/zylos/ZYLOS.md`, and the upgrade moves it. Do not write to the old location: new sessions do not read it, and the next upgrade, `zylos init` or runtime switch copies it over `memory/ZYLOS.md` (the replaced file is kept next to it as a `.bak-` copy).
 
 For rules that must be in force from the first moment of every session, such as toolchain or platform rules, add Markdown files to `~/zylos/custom-hooks/session-start/`. Files are read in filename order at each session start; use numeric prefixes like `10-` and `20-` to order them. Keep them short: they are loaded into every session.
 

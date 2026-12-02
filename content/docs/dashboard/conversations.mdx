@@ -26,17 +26,23 @@ In multi mode, **New conversation** creates a blank draft. The conversation is c
 
 Each conversation is its own session. It runs in parallel with Origin and with your other conversations, keeps its own context, and shares the agent's identity, memory and skills. An idle conversation's session is reclaimed after the idle time (55 minutes by default) and starts again with your next message; its history and memory are kept.
 
-In single mode, conversations other than Origin are read only and **New conversation** is hidden. See [Session modes](/docs/dashboard#session-modes).
+In single mode, conversations other than Origin are read only and **New conversation** is shown but unavailable. See [Session modes](/docs/dashboard#session-modes).
 
 ### Names
 
-After the agent's first reply, an unnamed conversation is named automatically from its content, with a short name in the conversation's language. You can rename a conversation at any time (1 to 40 characters); an automatic name never replaces one you set.
+After the agent's first reply, Zylos asks the agent to name an unnamed conversation from its content, with a short name in the conversation's language. If that fails, the conversation is named `unknown` and is not retried; rename it yourself. You can rename a conversation at any time (1 to 40 characters); an automatic name never replaces one you set.
 
 ### Finding conversations
 
-- **Pin** conversations to keep them at the top, below Origin.
-- **Search** matches conversation names, not message content.
+- **Pin** conversations to keep them at the top, below Origin. Pinned conversations, like the others, are ordered by latest activity.
+- **Search conversations** matches conversation names and session group IDs, not message content.
 - Conversations with new messages show an unread count.
+
+### Search and browse inside a conversation
+
+In a conversation's menu, **Search** finds messages in that conversation by their text, and **Images and files** lists the images and files sent in it. Both open in a panel beside the conversation (over it on a narrow screen); **Show in chat** jumps to the message.
+
+Long messages are folded; click one, or **Show all**, to read it whole. Relayed messages, scheduled task runs and messages from other channels fold to two lines, and in your own conversations several in a row fold into one row. A reply that arrives while you are looking at the conversation is shown whole.
 
 ## Send messages
 
@@ -52,7 +58,7 @@ Every message is stored before it is delivered, and its status shows what actual
 | Stored · service limited / recovering | The runtime is rate-limited or recovering; delivery resumes on its own |
 | Status needs checking | The result is unknown; check before you retry |
 
-Dashboard never resends a message on its own. If a send result is unknown, your text stays in the box; check the conversation's history first and use **Retry sending** only if the message is missing.
+Dashboard never resends a message on its own. If a send result is unknown, your text stays in the box. Check the delivery status first, and use **Retry sending** only when Dashboard offers it.
 
 ## Attachments
 
@@ -80,9 +86,9 @@ In multi mode, each conversation can use its own AI engine and model, set in the
 
 Use **Delete** in a conversation's menu. Deletion cannot be undone:
 
-1. Dashboard shows a preview of how many completed messages and attachments will be removed.
+1. Dashboard shows a preview of the most messages and attachments that will be removed. Messages still waiting or in progress are kept, so fewer may be removed in the end.
 2. After you confirm, the session finishes its current work and stops, then the messages are deleted.
 
 Messages that are still waiting or in progress, the agent's main memory, backups, scheduled tasks and usage records are kept. Origin cannot be deleted. Deleting a conversation requires multi mode and an administrator sign-in. A draft that was never sent is simply removed.
 
-From the terminal, `zylos group delete <group>` deletes a session group in the same way.
+From the terminal, `zylos group delete <group>` first shows the same preview and deletes nothing. To delete, run the confirmation command it prints (with `--yes` and the preview's IDs).

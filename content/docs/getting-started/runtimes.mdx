@@ -61,7 +61,7 @@ zylos runtime status     # show the current default runtime
 zylos runtime codex      # make Codex the default
 ```
 
-Switching changes the default runtime for the whole instance. Your memory, skills and channels are preserved; Zylos rebuilds the agent's instructions for the new runtime, and sessions that start afterwards run on it.
+Switching changes the default runtime for the whole instance. Your memory, skills and channels are preserved; Zylos rebuilds the agent's instructions for the new runtime, and sessions that start afterwards run on it, except conversations that have their own runtime setting (see [below](#per-conversation-runtime-and-model)).
 
 If running sessions would be interrupted, the command stops and lists them:
 
@@ -86,7 +86,7 @@ Before switching, Zylos checks that the target runtime can sign in. If the check
 | Result | Meaning | What to do |
 |---|---|---|
 | `AUTH_FAILED` | Credentials rejected or not logged in | Sign in again with `zylos auth claude` or `zylos auth codex`, or save a new key (Antigravity: `zylos runtime agy --save-apikey <key>`) |
-| `AUTH_NOT_CONFIRMED` | The check could not reach the provider | Check the network or proxy, then retry |
+| `AUTH_NOT_CONFIRMED` | The sign-in could not be confirmed, for example because the provider was unreachable | Check the network or proxy, then retry |
 
 `--no-validate` skips this check. Use it only when the runtime cannot be checked yet, for example behind a gateway you are still setting up.
 

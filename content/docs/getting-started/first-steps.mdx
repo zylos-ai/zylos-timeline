@@ -10,6 +10,7 @@ This page assumes `zylos init` has finished. If not, start with [Installation](/
 At the end of `zylos init`, the terminal shows the Dashboard address and a password that is shown only once. Open the address exactly as printed.
 
 - **With a domain** (Caddy configured with `--domain`): the address is `<your-domain>/dashboard/`, usually over `https://`. It can be `http://`, for example if you chose HTTP.
+- **With a local or private address** (for example `localhost` or a private IP address): `http://<address>:3800/dashboard/`, without HTTPS.
 - **Without a domain**: Dashboard listens on `http://127.0.0.1:3470/`. This address works only on the machine itself.
 
 If you did not save the password, or init did not show one (quiet mode and Docker never print it), create a new one:
@@ -30,7 +31,7 @@ Good first messages:
 - Ask it what it can do on this machine.
 - Ask for a small scheduled task, for example a reminder in ten minutes.
 
-Origin also receives system alerts until you choose another alert destination, and it handles scheduled work that has no conversation of its own. For a longer piece of work, start a **New conversation**: it runs in its own session, in parallel with Origin. See [Conversations](/docs/dashboard/conversations).
+Origin also receives system alerts until you choose another alert destination, and it handles scheduled work that has no conversation of its own. For a longer piece of work in multi-session mode, start a **New conversation**: it runs in its own session, in parallel with Origin. See [Conversations](/docs/dashboard/conversations).
 
 ## 3. Talk from the terminal (optional)
 
@@ -46,7 +47,7 @@ zylos shell
 zylos attach
 ```
 
-`zylos attach` opens the agent's own terminal session (in multi-session mode, Origin's session). You see exactly what the runtime is doing. Detach with Ctrl+B, then D, and the agent keeps running. Anything you type there goes straight to the runtime, so use it mainly to watch.
+`zylos attach` opens the agent's own terminal session (in multi-session mode, Origin's session, or the current group's session when run from inside one). You see exactly what the runtime is doing. Detach with Ctrl+B, then D, and the agent keeps running. Anything you type there goes straight to the runtime, so use it mainly to watch.
 
 In multi-session mode an idle Origin may be asleep. `zylos attach` then says so instead of opening a terminal; send Origin a message to wake it.
 

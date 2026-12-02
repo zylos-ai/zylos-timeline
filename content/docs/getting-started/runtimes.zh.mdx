@@ -61,7 +61,7 @@ zylos runtime status     # 查看当前默认运行时
 zylos runtime codex      # 把默认运行时改为 Codex
 ```
 
-切换改变的是整个实例的默认运行时。记忆、技能和渠道都会保留；Zylos 会为新运行时重建 Agent 的指令，之后启动的会话都运行在新运行时上。
+切换改变的是整个实例的默认运行时。记忆、技能和渠道都会保留；Zylos 会为新运行时重建 Agent 的指令，之后启动的会话都运行在新运行时上（单独设置了运行时的对话除外，见[下文](#per-conversation-runtime-and-model)）。
 
 如果切换会打断正在运行的会话，命令会停下并列出这些会话：
 
@@ -86,13 +86,13 @@ zylos runtime codex --save-base-url https://proxy.example.com/v1
 | 结果 | 含义 | 处理方式 |
 |---|---|---|
 | `AUTH_FAILED` | 凭证被拒绝，或尚未登录 | 用 `zylos auth claude` 或 `zylos auth codex` 重新登录，或保存新的 Key（Antigravity：`zylos runtime agy --save-apikey <key>`） |
-| `AUTH_NOT_CONFIRMED` | 检查时连不上服务商 | 检查网络或代理后重试 |
+| `AUTH_NOT_CONFIRMED` | 无法确认登录状态，例如检查时连不上服务商 | 检查网络或代理后重试 |
 
 `--no-validate` 会跳过这项检查。只在运行时暂时无法检查时使用，例如网关还在配置中。
 
 也可以在 Dashboard 中切换：**设置 → AI 设置** 可以设定默认引擎和模型，并升级运行时 CLI。
 
-## 按对话设置运行时和模型
+## 按对话设置运行时和模型 [#per-conversation-runtime-and-model]
 
 多会话模式下，单个对话可以使用不同于默认值的运行时或模型，在 Dashboard 该对话的"AI 引擎与模型"设置中修改。设置过的对话在默认值变化时保持不变，其余对话跟随默认值。
 

@@ -10,6 +10,7 @@ description: 安装完成后，打开 Dashboard、和 Agent 对话、接入一�
 `zylos init` 结束时，终端会显示 Dashboard 地址和一个只显示一次的密码。请照着打印出来的地址打开。
 
 - **配置了域名**（通过 `--domain` 配置了 Caddy）：地址是 `<你的域名>/dashboard/`，通常走 `https://`，也可能是 `http://`（例如你选择了 HTTP）。
+- **使用本机或内网地址**（例如 `localhost` 或内网 IP）：`http://<地址>:3800/dashboard/`，不使用 HTTPS。
 - **没有域名**：Dashboard 监听在 `http://127.0.0.1:3470/`，只能在这台机器本机访问。
 
 如果没保存密码，或者 init 没有显示密码（静默模式和 Docker 都不会打印），就重新生成一个：
@@ -30,7 +31,7 @@ zylos dashboard reset-password
 - 问它在这台机器上能做什么。
 - 让它设一个小的定时任务，比如十分钟后提醒你。
 
-在你设置其他告警去向之前，系统告警也会发到 Origin；没有归属对话的定时任务同样由 Origin 处理。要做比较长的工作时，请点 **新建对话**：它在独立的会话里运行，和 Origin 并行。详见 [对话](/zh/docs/dashboard/conversations)。
+在你设置其他告警去向之前，系统告警也会发到 Origin；没有归属对话的定时任务同样由 Origin 处理。多会话模式下，要做比较长的工作时，请点 **新建对话**：它在独立的会话里运行，和 Origin 并行。详见 [对话](/zh/docs/dashboard/conversations)。
 
 ## 3. 在终端里对话（可选）
 
@@ -46,7 +47,7 @@ zylos shell
 zylos attach
 ```
 
-`zylos attach` 打开 Agent 自己的终端会话（多会话模式下是 Origin 的会话），可以直接看到运行时正在做什么。按 Ctrl+B 再按 D 退出，Agent 会继续运行。在里面输入的内容会直接交给运行时，所以主要用来观察。
+`zylos attach` 打开 Agent 自己的终端会话（多会话模式下是 Origin 的会话；在某个会话组的会话里运行时，则是该组的会话），可以直接看到运行时正在做什么。按 Ctrl+B 再按 D 退出，Agent 会继续运行。在里面输入的内容会直接交给运行时，所以主要用来观察。
 
 多会话模式下，空闲的 Origin 可能处于休眠状态。这时 `zylos attach` 会提示这一点，而不会打开终端；给 Origin 发条消息就能唤醒它。
 

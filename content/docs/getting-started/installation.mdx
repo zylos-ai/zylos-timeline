@@ -7,13 +7,13 @@ description: Install Zylos with one command, check that it works, and upgrade it
 
 You need:
 
-- **A Linux server or a Mac** on x64 or arm64. On Linux, the installer uses `apt-get`, `dnf` or `yum` and needs root or `sudo`. On macOS it needs [Homebrew](https://brew.sh).
+- **A Linux server or a Mac** on x64 or arm64, with `curl` (the install command uses it). When the installer has to add a missing package, it uses `apt-get`, `dnf` or `yum` with root or `sudo` on Linux, and [Homebrew](https://brew.sh) on macOS.
 - **An account for one AI runtime.** By default Zylos uses Claude Code with a [Claude](https://claude.ai) subscription or an Anthropic API key. Codex (OpenAI) and Antigravity (Gemini API key) are alternatives; see [AI runtimes](/docs/getting-started/runtimes).
 - **A trusted environment.** The agent runs with full access as your user. Anyone who can reach the machine or talk to the agent can make it run commands.
 
 No server, or rather not run one? You can use hosted Zylos on [OpenMax](https://openmax.com/capabilities/zylos) instead.
 
-The installer adds what is missing: curl, git, tmux (3.2a or later is required), Node.js and the `zylos` CLI. If Node.js is missing, it installs Node.js 24 through [nvm](https://github.com/nvm-sh/nvm). Zylos requires Node.js 20.20.0 or later. The installer only replaces Node.js older than 20, so if you already have an earlier 20.x release, upgrade it first. If you manage Node.js yourself, keep one stable version: globally installed npm packages, including Zylos, belong to the Node.js version that installed them.
+The installer adds what is missing: git, tmux, Node.js and the `zylos` CLI. Zylos requires tmux 3.2a or later, but the installer does not upgrade a tmux that is already installed, so check `tmux -V` first. If Node.js is missing, it installs Node.js 24 through [nvm](https://github.com/nvm-sh/nvm). Zylos requires Node.js 20.20.0 or later. The installer only replaces Node.js older than 20, so if you already have an earlier 20.x release, upgrade it first. If you manage Node.js yourself, keep one stable version: globally installed npm packages, including Zylos, belong to the Node.js version that installed them.
 
 ## Install
 
@@ -28,11 +28,11 @@ The script:
 3. Installs the missing prerequisites and the `zylos` CLI.
 4. Runs `zylos init`, which asks which runtime to use and how to sign in, installs the runtime CLI, creates `~/zylos/` with memory, skills and services, starts the background services and launches your agent.
 
-At the end, `zylos init` prints the **Dashboard address and a new Dashboard password**. The password is shown only once, so save it now. If you lose it, run `zylos dashboard reset-password`.
+At the end, `zylos init` prints the **Dashboard address and a new Dashboard password**. The password is printed only when init creates it, only once, and not in quiet mode (`-q`), so save it now. If you lose it, run `zylos dashboard reset-password`.
 
 To use `zylos` in the same terminal, run the `source` command the installer prints (for example `source ~/.bashrc`), or open a new terminal.
 
-`zylos init` is safe to run again on a complete installation: it fills in what is missing and keeps what is already set up. If a previous installation stopped halfway, init asks whether to **Continue** or **Start fresh**. Continue keeps everything. Start fresh deletes the managed directories (skills, configuration, installed components and their data) and keeps memory, logs, `.env`, `CLAUDE.md` and your other files. Choose Continue unless you want to lose your components' data.
+`zylos init` is safe to run again on a complete installation: it fills in what is missing, keeps what is already set up, and restarts the core services. If a previous installation stopped halfway and init runs interactively, it asks whether to **Continue** or **Start fresh**. Continue keeps everything. Start fresh deletes the managed directories (skills, configuration, installed components and their data) and keeps memory, logs, `.env`, `CLAUDE.md` and your other files. Choose Continue unless you want to lose your components' data.
 
 Next: [First steps](/docs/getting-started/first-steps).
 
@@ -101,9 +101,9 @@ Without a terminal (for example in a Docker container or a CI runner), the scrip
 | `ZYLOS_DOMAIN` | `--domain` |
 | `ZYLOS_PROTOCOL` (`https` or `http`) | `--https` / `--no-https` |
 
-A flag wins over an environment variable, which wins over a value already saved in `~/zylos/.env`. Exception: environment variables do not replace Claude credentials already saved in `.env`. Run `zylos init --help` for every option, including `--auth-token` for Claude-compatible endpoints that use Bearer authentication.
+A flag wins over an environment variable, which wins over a value already saved in `~/zylos/.env`. Exception: environment variables do not replace Claude credentials already saved in `.env`. Run `zylos init --help` for every option, including `--auth-token` for Claude-compatible endpoints that use Bearer authentication. The install script does not pass `--auth-token` on; set `ANTHROPIC_AUTH_TOKEN` instead, or pass the flag to `zylos init` yourself.
 
-Exit codes of `zylos init` when you run it directly: `0` success, `1` fatal error (for example an invalid token), `2` partial success (for example Caddy failed to download but everything else worked). The install script does not pass these on: it can exit with `0` even when init failed. In automation, install with `--no-init`, then run `zylos init` yourself (in a new shell, or after the `source` command the script prints) and check its exit code. A `0` from init does not prove everything is running (for example a service may not have started, or the Dashboard route failed), so also run the checks in [Check that it worked](#check-that-it-worked): the core services online in `zylos status`, and the Dashboard login page loading at the address you set up.
+Exit codes of `zylos init`: `0` success, `1` fatal error (for example an invalid token), `2` partial success (for example Caddy failed to download but everything else worked). The install script exits with the same code as the `zylos init` it ran, so automation can check the script's exit code. A `0` does not prove everything is running (for example a service may not have started, or the Dashboard route failed), so also run the checks in [Check that it worked](#check-that-it-worked): the core services online in `zylos status`, and the Dashboard login page loading at the address you set up.
 
 If you run Zylos in CI, Kubernetes or another shared environment, also provide `GITHUB_TOKEN` so that `zylos add` and `zylos upgrade` use an authenticated GitHub API quota.
 
@@ -129,7 +129,7 @@ docker run -d --name zylos \
   ghcr.io/zylos-ai/zylos-core:latest
 ```
 
-The container needs Docker 24 or later and either `CLAUDE_CODE_OAUTH_TOKEN` (Claude subscription) or `ANTHROPIC_API_KEY`. The `latest` image tracks the newest stable release.
+The container needs Docker 24 or later and either `CLAUDE_CODE_OAUTH_TOKEN` (Claude subscription) or `ANTHROPIC_API_KEY`. To use Codex, pass `OPENAI_API_KEY` or `CODEX_API_KEY` instead: when only Codex credentials are given, the container runs Codex. Set `ZYLOS_RUNTIME` (`claude` or `codex`) to choose the runtime yourself; it always wins. The `latest` image tracks the newest stable release.
 
 Container startup never prints the Dashboard password. After the container starts, create one in your terminal:
 
@@ -143,13 +143,13 @@ Back up the `zylos-data` volume: it holds the agent's configuration, memory and 
 
 ## Windows, ChromeOS and other platforms
 
-The installer supports Linux and macOS only. From any computer that runs Claude Code, you can install Zylos on a remote Linux or macOS machine over SSH:
+The installer supports Linux and macOS only. From any other computer, connect to a Linux or macOS machine over SSH:
 
 ```bash
-claude --ssh user@your-linux-server
+ssh user@your-linux-server
 ```
 
-Claude now runs on the remote machine. Ask it to "Install Zylos on this machine", or run the install command above in that session.
+Then run the install command above on that machine.
 
 ## Upgrading
 
@@ -161,12 +161,30 @@ zylos upgrade --self
 ```
 
 - By default, `zylos upgrade --self` stays within your installed major version. To move to a new major version, name the release: `zylos upgrade --self --version 1.0.0`. Downgrades are refused.
-- Upgrades start from 0.9.3 or later. An older installation first runs `zylos upgrade --self --branch release/0.9.3`, checks `zylos --version`, then runs the upgrade again.
-- Do not upgrade an installed machine with `npm install -g`. That updates the package but skips the service, dependency and data steps. If you already did, run `zylos init` to finish the setup.
+- Do not upgrade an installed machine with `npm install -g`. That updates the package but skips the service, dependency and data steps, including database migrations. If you already did, run `zylos init` to finish the setup, then run `zylos upgrade --self --check`. If it lists databases that need migration, run `zylos upgrade --self` to migrate them.
 
 After upgrading, run the same checks as after installing: `zylos status` shows the four core services online, and the Dashboard login page loads. The [self-upgrade and recovery guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md) explains backups, recovery and limits.
 
-For Docker, pull the new image and recreate the container (`docker compose pull && docker compose up -d` with Compose).
+**Docker, within 1.x.** The container's start script does not migrate databases, so recreating it works only when the target image supports the database versions already in your data volume. In that case, pull the new image and recreate the container (`docker compose pull && docker compose up -d` with Compose); the data volume is kept. If the target version's release notes say it needs a database migration, follow them instead and do not just recreate the container: services that find an older database stop with `SCHEMA_UPGRADE_REQUIRED`.
+
+### Upgrading from 0.9.x to 1.0 [#upgrading-from-09x-to-10]
+
+These steps are for native installations. A Docker container on 0.9.x cannot be upgraded by recreating it with the 1.0 image: the container does not migrate its databases, and the 1.0 services refuse to start on the old ones. There is no verified Docker upgrade path from 0.9.x yet. Until one is documented, keep running your 0.9.x image, pinned to its version tag rather than `latest`.
+
+1. **Remove the standalone Dashboard component, if you have it.** Zylos 1.0 includes Dashboard. If `zylos list` shows `dashboard`, run `zylos uninstall dashboard --yes`; its data is kept and taken over by the Dashboard in 1.0. Until you do, the upgrade stops with `DASHBOARD_STILL_INSTALLED` before changing anything.
+2. **Check tmux.** `tmux -V` must show 3.2a or later. The upgrade does not update tmux.
+3. **Upgrade with the command for your version** (`zylos --version` shows it):
+
+   | Installed version | Command |
+   |---|---|
+   | 0.9.4, 0.9.5 or 0.9.6 | `zylos upgrade --self --version 1.0.0` (a plain `zylos upgrade --self` stays on 0.9.x) |
+   | 0.9.3 | `zylos upgrade --self` |
+   | 0.9.2 or older | `zylos upgrade --self --branch release/0.9.3` (needs CLI 0.1.6 or later), check that `zylos --version` shows 0.9.3, then `zylos upgrade --self` |
+
+4. **Let the system switch sessions.** Do not restart the old agent session yourself: the system closes it and switches the instance to multi-session mode (one session per conversation). Wait until `zylos session-mode status` shows `Session mode: multi` and `Transition: none`, then run the checks above. To keep one shared session, run `zylos session-mode switch single` after that.
+5. **Sign in to Dashboard.** If you do not know the Dashboard password, including one generated during the upgrade, run `zylos dashboard reset-password` to get a new one.
+6. **Upgrade every machine in a Fleet.** A 1.0 Dashboard shows machines still on 0.9.x as "Version unsupported".
+
 
 ## Uninstall
 

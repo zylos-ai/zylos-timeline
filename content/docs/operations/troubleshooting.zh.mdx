@@ -12,7 +12,7 @@ zylos status          # Agent 状态、PM2 服务、剩余磁盘空间
 zylos doctor          # 诊断并修复
 ```
 
-`zylos doctor` 会检查系统、AI 运行时及其认证、各项服务、渠道和可用更新。发现问题时，如果当前运行时是已登录的 Claude Code，它会交给 Claude Code 去修复，然后再检查一遍；其他运行时下只给出手动修复提示。用 `zylos doctor --check` 可以跳过 AI 辅助修复，但如果 `~/zylos/.env` 能被其他用户读取，它仍会收紧该文件的权限。
+`zylos doctor` 会检查系统、AI 运行时及其认证、各项服务、渠道和可用更新。发现问题时，如果当前运行时是已登录、且已接受自主模式的 Claude Code，它会交给 Claude Code 去修复，然后再检查一遍；其他运行时下只给出手动修复提示。用 `zylos doctor --check` 可以跳过 AI 辅助修复，但如果 `~/zylos/.env` 能被其他用户读取，它仍会收紧该文件的权限。
 
 ## 日志在哪里
 
@@ -32,7 +32,7 @@ zylos doctor          # 诊断并修复
 运行 `zylos upgrade --self` 之后，或者对任何一次升级心里没底时，按以下步骤检查。
 
 1. **核心服务。** `zylos status` 必须显示四个核心服务全部 `online`：`scheduler`、`c4-dispatcher`、`activity-monitor` 和 `zylos-dashboard`。`caddy` 是可选的。
-2. **数据库版本。** 对于 1.0，调度器数据库必须输出 `3`（需要安装 SQLite 命令行工具）：
+2. **数据库版本。** 对于 1.0，调度器数据库必须输出 `4`（需要安装 SQLite 命令行工具）：
 
    ```bash
    sqlite3 -readonly "${ZYLOS_DIR:-$HOME/zylos}/scheduler/scheduler.db" 'PRAGMA user_version;'
@@ -44,7 +44,7 @@ zylos doctor          # 诊断并修复
    curl --fail --location http://127.0.0.1:3470/
    ```
 
-如果某个服务不在线，运行 `pm2 restart <name>`，再用 `zylos status` 确认。如果升级输出提示 Dashboard 处于降级（degraded）状态，按输出中给出的下一步操作处理。如果你是用 `npm install -g` 而不是 `zylos upgrade --self` 升级的，请先运行 `zylos init` 完成设置，再重复上面的检查。
+如果某个服务不在线，运行 `pm2 restart <name>`，再用 `zylos status` 确认。如果升级输出提示 Dashboard 处于降级（degraded）状态，按输出中给出的下一步操作处理。如果你是用 `npm install -g` 而不是 `zylos upgrade --self` 升级的，请按[安装](/zh/docs/getting-started/installation#upgrading)中的说明补完设置，再重复上面的检查。
 
 升级命令和升级中断的处理，见[管理组件](/zh/docs/components/managing-components#升级-zylos-本身)。
 
@@ -64,6 +64,8 @@ zylos doctor          # 诊断并修复
 ```bash
 zylos start
 ```
+
+这说明开机自启没有配置好。再运行一次 `zylos init` 即可配置。
 
 ## 忘记 Dashboard 密码
 

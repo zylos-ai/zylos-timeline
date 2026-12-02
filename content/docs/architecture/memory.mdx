@@ -60,7 +60,7 @@ It reports `WARN` and `OVER` for files approaching or exceeding their budget.
 
 ## How memory is updated
 
-**During a conversation.** When you ask the agent to remember something, record a rule or change how it behaves, it writes the change right away: a global rule into `~/zylos/ZYLOS.md`, a rule for the current conversation into that conversation's `rules.md`, a preference into `preferences.md`, and so on. Rules proposed by anyone other than the owner are forwarded to the owner for approval first.
+**During a conversation.** When you ask the agent to remember something, record a rule or change how it behaves, it writes the change right away: a global rule into `~/zylos/memory/ZYLOS.md`, a rule for the current conversation into that conversation's `rules.md`, a preference into `preferences.md`, and so on. Rules proposed by anyone other than the owner are forwarded to the owner for approval first.
 
 **Every night: memory dreaming.** At 02:00 (instance time zone) the activity monitor starts a separate process that reads the day's delivered conversations from every session and:
 
@@ -71,7 +71,7 @@ It reports `WARN` and `OVER` for files approaching or exceeding their budget.
 
 Proposed rule or personality changes are sent to Origin, which asks the owner for approval before applying them. The owner also gets a short summary when dreaming detects a change. Live sessions keep working while dreaming runs. If the machine was off at 02:00, dreaming catches up later the same day.
 
-**Every week: tidy.** After a successful dream on the tidy day (Sunday by default), the process looks for duplicate pages, reviews active pages unchanged for more than 30 days, archives completed and abandoned pages older than 30 days, and condenses pages larger than 24 KiB. The original of a condensed page is saved in the archive.
+**Every week: tidy.** After a successful dream on the tidy day (Sunday by default), the process looks for duplicate pages, reviews active pages unchanged for more than 30 days, archives completed and abandoned pages older than 30 days, and condenses pages larger than 24 KiB. The original of a condensed page is saved in the archive. It also reviews the global rules in `~/zylos/memory/ZYLOS.md` and sends suggested removals or shorter wording to Origin for your review, like the other rule changes.
 
 **Every night: snapshot.** At 03:00 the `memory/` directory is committed to a local git repository. Files over 50 MB are left out. Nothing is pushed anywhere.
 
@@ -83,7 +83,7 @@ Proposed rule or personality changes are sent to Origin, which asks the owner fo
 | Weekly tidy day (0 = Sunday) | `zylos config set memory_tidy_weekday <0-6>` | `0` |
 | Model used for dreaming | `zylos config set memory_dream_model <model>` | The runtime's default |
 | Reasoning effort for dreaming (no effect on Antigravity) | `zylos config set memory_dream_effort <effort>` | The runtime's default |
-| Apply rule changes without owner approval | `zylos config set memory_dream_skip_owner_approval true` | Off |
+| Apply rule changes without owner approval (deleting a global rule still needs your approval) | `zylos config set memory_dream_skip_owner_approval true` | Off |
 
 Use an early-morning hour for dreaming: a daytime hour can put messages from two calendar days into one diary. The model and effort are saved per runtime; `zylos config unset memory_dream_model` restores the default. Dashboard settings edit the same values.
 
@@ -91,7 +91,7 @@ Use an early-morning hour for dreaming: a daytime hour can put messages from two
 
 | You want | Put it in |
 |---|---|
-| A standing instruction for every session on this machine | `~/zylos/ZYLOS.md` (added to the agent's instructions; never overwritten by upgrades) |
+| A standing instruction for every session on this machine | `~/zylos/memory/ZYLOS.md` (added to the agent's instructions; never overwritten by upgrades) |
 | A short machine or deployment rule injected at the very start of every session | A `.md` file in `~/zylos/custom-hooks/session-start/` |
 | A rule for one conversation only | That conversation's `memory/session-groups/<group>/rules.md` |
 | A convention the agent looks up when relevant | `memory/reference/preferences.md` |

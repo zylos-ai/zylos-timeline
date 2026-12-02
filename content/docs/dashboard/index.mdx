@@ -12,6 +12,7 @@ Dashboard runs as the PM2 service `zylos-dashboard` on port `3470`. In a native 
 | Setup | Address |
 |---|---|
 | Caddy with a domain (`--domain`) | `https://<your-domain>/dashboard/` |
+| Caddy with a local or private address (for example `localhost` or a private IP) | `http://<address>:3800/dashboard/` |
 | No domain, or `--no-caddy` | `http://127.0.0.1:3470/`, reachable only on that machine |
 | Docker (`-p 3470:3470`) | `http://localhost:3470/`; the published port is also reachable from other computers |
 
@@ -31,7 +32,7 @@ zylos dashboard reset-password
 
 In Docker: `docker exec -it zylos zylos dashboard reset-password`.
 
-The command shows a new password once, signs out every browser and API session (including remembered logins), and restarts Dashboard so the new password applies at once. Keep the password out of files, shell history and logs. Repeated failed logins are locked out for a while.
+The command shows a new password once, signs out every browser and API session (including remembered logins), and restarts Dashboard, if it is running, so the new password applies at once. Keep the password out of files, shell history and logs. Repeated failed logins are locked out for a while.
 
 ## Main areas
 
@@ -44,20 +45,22 @@ The top bar switches between the main areas. The **Technical details** switch sh
 | **Schedule** | List scheduled tasks as enabled, paused, expired or delivered. Create, edit, pause, resume and delete tasks. |
 | **Memory** | Browse the agent's memory files and edit them. A save that conflicts with a newer change is refused, so you do not overwrite the agent's own updates. |
 | **Usage & cost** | Token usage, cost and message volume over time. |
+| **Components & skills** | See the installed components and skills and check for updates. An upgrade or removal you confirm here is handed to the agent in Origin. |
 | **Settings** | Configure Dashboard and this machine (below). |
 
 Usage history and cost views are available for Claude Code and Codex. Process health, system resources, communication and scheduler monitoring work with every runtime.
 
 ### Settings
 
-Settings has six sections:
+Settings has seven sections:
 
 | Section | Contains |
 |---|---|
-| **Account** | Sign out, remote access to conversations and terminal, API keys |
+| **This machine's name and avatar** | Rename this machine and change its avatar |
+| **Account** | Sign out, remote access to conversations and terminal, this machine's address, API keys |
 | **General** | Settings for this browser: technical details, language, theme, sound |
 | **This machine** | Zylos version and upgrade instruction, time zone, terminal observer, session mode and idle reclaim time, session hosting, system notification language |
-| **Other machines** | This machine's address and the other Zylos machines shown in Fleet |
+| **Other machines** | The other Zylos machines shown in Fleet |
 | **AI settings** | Default AI engine, model and effort; runtime CLI version and upgrade |
 | **Model pricing** | Prices used to calculate cost, fast mode |
 
@@ -81,10 +84,10 @@ Zylos runs in one of two session modes. New installations use **multi**.
 |---|---|---|
 | Sessions | Each conversation, chat and topic has its own session; they handle messages at the same time | The whole machine has one session (Origin); messages wait their turn |
 | Origin conversation | Writable | Writable |
-| Other Dashboard conversations | Writable; **New conversation** is available | Read only; **New conversation** is hidden |
+| Other Dashboard conversations | Writable; **New conversation** is available | Read only; **New conversation** is shown but unavailable |
 | Idle sessions | Reclaimed after the idle time (default 55 minutes); the next message starts them again | Origin is reclaimed after the idle time in the same way |
 
-Reclaiming an idle session keeps its memory and conversations. The first reply after a wake-up takes a little longer. Change the idle time in **Settings → This machine** (5 to 1440 minutes).
+Before a session is reclaimed, it is asked whether work is still waiting. A session can also be reclaimed before the idle time when another conversation needs its slot or memory runs low. Reclaiming keeps its memory and conversations. The first reply after a wake-up takes a little longer. Change the idle time in **Settings → This machine** (5 to 1440 minutes).
 
 To switch modes, use **Settings → This machine → Session mode**, or:
 

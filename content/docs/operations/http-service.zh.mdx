@@ -26,6 +26,8 @@ Caddy 是可选的。不安装它，Dashboard 依然可以在服务器本机通�
 
 **开始之前**，请先把域名的 DNS 记录指向服务器，并确保 80 和 443 端口可以从公网访问，Let's Encrypt 签发证书需要用到它们。
 
+**本机或内网地址。** 如果你给的域名是 `localhost` 或内网 IP（例如 `192.168.1.10`），`zylos init` 会在 3800 端口提供普通 HTTP 服务，不申请证书。此时 Dashboard 的地址是 `http://<address>:3800/dashboard/`。
+
 `zylos init` 可以重复运行。之后需要添加域名或修复配置时，再运行一次即可。
 
 ## Dashboard 路由
@@ -54,7 +56,7 @@ Docker 部署不一样：容器会让 Dashboard 监听容器内的所有网卡�
    ~/zylos/bin/caddy validate --config ~/zylos/http/Caddyfile --adapter caddyfile && pm2 reload caddy
    ```
 
-4. 确认监听端口和路由一致：在服务器上 `curl --fail --location http://127.0.0.1:<新端口>/` 要能成功，Caddy 地址要能打开登录页：`https://<你的域名>/dashboard/`（若配置的是普通 HTTP 则为 `http://`），本地或内网地址则是 `http://<地址>:3800/dashboard/`。Caddy 地址的端口不变，变的只是转发到 Dashboard 的端口。
+4. 确认监听端口和路由一致：在服务器上 `curl --fail --location http://127.0.0.1:<new-port>/` 要能成功，Caddy 地址要能打开登录页：`https://<your-domain>/dashboard/`（若配置的是普通 HTTP 则为 `http://`），本地或内网地址则是 `http://<address>:3800/dashboard/`。Caddy 地址的端口不变，变的只是转发到 Dashboard 的端口。
 
 ## HTTP 还是 HTTPS
 

@@ -59,7 +59,7 @@ zylos session-mode switch single   # 或：multi
      └────────────────── 下一条消息 ───────────────────┘
 ```
 
-**启动。** 会话组的会话在属于该组的消息或任务到来时才启动，此前不运行。新会话会拿到启动上下文：身份、常驻指令（含本组规则）、参考索引、本组自上次交接以来的近期对话，以及全新安装时的引导内容。
+**启动。** 会话组的会话在属于该组的消息或任务到来时才启动，此前不运行，除非你用 `zylos group start` 手动启动它（见[管理会话](#managing-sessions)）。新会话会拿到启动上下文：身份、常驻指令（含本组规则）、参考索引、本组自上次交接以来的近期对话，以及全新安装时的引导内容。
 
 **工作。** 会话工作期间到达的消息，会在它能接收输入时立即交给它，让 Agent 可以一并考虑；标记为“等待空闲”的任务则会等它忙完再投递。
 
@@ -110,7 +110,7 @@ pm2 restart zylos-dashboard activity-monitor --update-env
 - 会话收到消息后如果 15 分钟内没有任何 AI 活动，监控器会中断它并让它继续；3 分钟后仍无动静，就重启这个会话。
 - 如果 AI 服务不可用（限流、认证失败、服务故障），发送者会收到一条简短的状态回复，而不是毫无回应。限流期间新到的消息会留在队列中，等服务恢复后再投递，详见[通信桥](/zh/docs/architecture/communication-bridge#when-the-agent-cannot-take-messages)。
 
-## 管理会话
+## 管理会话 [#managing-sessions]
 
 大部分内容都可以在 Dashboard 中查看和调整：它显示每个对话、其会话是在工作、空闲还是休眠，以及时间线。命令行方式如下：
 
@@ -119,11 +119,14 @@ pm2 restart zylos-dashboard activity-monitor --update-env
 | 查看当前模式和进行中的切换 | `zylos session-mode status` |
 | 切换模式 | `zylos session-mode switch single` 或 `multi` |
 | 查看 Origin 的终端 | `zylos attach` |
+| 不等消息，直接启动某个会话组的会话 | `zylos group start --group <group> [--evict-exempt]` |
 | 查看或修改某个会话组的运行时或模型 | `zylos group runtime get --group <group>`、`zylos group model ...` |
 | 让一个会话组代另一个会话组应答 | `zylos host attach <group> --to <target>` |
 | 结束代答 | `zylos host detach <group>` |
 | 列出代答关系 | `zylos host list` |
 | 删除一个对话 | `zylos group delete <group>`（先预览；加 `--yes` 才删除） |
+
+`zylos group start` 不能用于 Origin。加 `--evict-exempt` 后，机器满载时不会为了给别的对话腾位置而让这个会话休眠；空闲超时或内存不足时它仍会被回收。
 
 用 `set` 修改某个会话组的运行时或模型时，命令会先列出将被重启的运行中会话；加上 `--yes` 再执行一次，才会保存并重启。
 
