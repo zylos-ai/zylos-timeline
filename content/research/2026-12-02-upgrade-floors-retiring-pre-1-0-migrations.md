@@ -290,6 +290,7 @@ The upgrade touches several databases and files; it can die between them. The wr
 - **Marker present, completion stamp already at the target.** The crash came between steps 7 and 8. If every database's `user_version` and every rewritten file match the target, the run only finishes step 8: clear the marker. Any mismatch means something other than this crash happened; refuse and point at the backup.
 - **Marker present, stamp and every database still at the source.** The crash came after the marker and before the first database commit; because files are rewritten only after the databases, nothing in the data directory has changed. Run the upgrade again from the start; the backup is still valid.
 - **Marker present, stamp still at the source, databases split** (for example, one of two databases at the target `user_version`, the other still at the source). Each database committed atomically on its own (3.1), so `user_version` says exactly which ones finished. Resume the remaining steps only if each step was designed to be rerun and checks `user_version` before acting; otherwise refuse and point at the backup the marker names.
+- **Marker present, stamp still at the source, every database at the target.** The crash came during the file rewrites in step 6 or before step 7. Each file was replaced by rename, so each one is wholly old or wholly new, but nothing records which. Finish the file rewrites only if each rewrite recognizes a file already in the new form and leaves it alone, then write the stamp and clear the marker; otherwise refuse and point at the backup.
 - **Marker present, any other combination** (a `user_version` that matches neither source nor target, a stamp that matches neither, a missing backup): refuse, change nothing, and point at the backup.
 - **No marker, stamp and `user_version` agree:** normal start.
 
@@ -398,4 +399,3 @@ After:
 - https://man7.org/linux/man-pages/man2/fsync.2.html
 - https://raw.githubusercontent.com/npm/registry/main/docs/download-counts.md
 - https://github.com/CherryHQ/cherry-studio/pull/25469
-- https://docs.mattermost.com/administration-guide/upgrade/upgrading-mattermost-server.html (read; it defers the upgrade-path rules to other pages and so supports no claim above beyond the backup advice)
