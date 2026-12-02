@@ -165,7 +165,7 @@ zylos upgrade --self
 
 After upgrading, run the same checks as after installing: `zylos status` shows the four core services online, and the Dashboard login page loads. The [self-upgrade and recovery guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md) explains backups, recovery and limits.
 
-**Docker, within 1.x.** If your container already runs 1.x, pull the new image and recreate the container (`docker compose pull && docker compose up -d` with Compose). This keeps the data volume, which is already on a 1.x database layout.
+**Docker, within 1.x.** The container's start script does not migrate databases, so recreating it works only when the target image supports the database versions already in your data volume. In that case, pull the new image and recreate the container (`docker compose pull && docker compose up -d` with Compose); the data volume is kept. If the target version's release notes say it needs a database migration, follow them instead and do not just recreate the container: services that find an older database stop with `SCHEMA_UPGRADE_REQUIRED`.
 
 ### Upgrading from 0.9.x to 1.0 [#upgrading-from-09x-to-10]
 

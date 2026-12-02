@@ -128,7 +128,7 @@ Task IDs can be shortened to a unique prefix. For a recurring or interval task, 
 | State | Meaning |
 |---|---|
 | `pending` | Waiting for its next run |
-| `running` | A prompt task being handed to C4 (until C4 accepts it), or a script task whose command is running |
+| `running` | A prompt task being handed to C4 (until C4 accepts it), or a script task that is running or being settled (including handing a failure message to C4) |
 | `completed` | A one-time prompt task that was delivered, or a one-time script task that succeeded |
 | `failed` | A one-time task that missed its window, whose prompt delivery could not be confirmed, or whose script failed, timed out or was interrupted |
 | `paused` | Skipped until resumed |

@@ -165,7 +165,7 @@ zylos upgrade --self
 
 升级后做和安装后同样的检查：`zylos status` 显示四个核心服务在线，Dashboard 登录页能正常打开。备份、恢复和限制等细节见 [自升级与恢复指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md)。
 
-**Docker：1.x 之内升级。** 如果容器已经在运行 1.x，拉取新镜像并重建容器即可（使用 Compose 时为 `docker compose pull && docker compose up -d`）。数据卷会保留，它已经是 1.x 的数据库结构。
+**Docker：1.x 之内升级。** 容器的启动脚本不会迁移数据库，所以只有当目标镜像支持数据卷里现有的数据库版本时，才能直接重建：拉取新镜像并重建容器（使用 Compose 时为 `docker compose pull && docker compose up -d`），数据卷会保留。如果目标版本的发布说明写明需要迁移数据库，请按发布说明操作，不要直接重建：服务遇到旧版本数据库会停下并报 `SCHEMA_UPGRADE_REQUIRED`。
 
 ### 从 0.9.x 升级到 1.0 [#upgrading-from-09x-to-10]
 
