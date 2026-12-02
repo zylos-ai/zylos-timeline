@@ -172,7 +172,7 @@ zylos upgrade --self
 docker exec -it zylos zylos upgrade --self
 ```
 
-重建容器时，已安装的版本保留在 `zylos-home` 数据卷里。拉取新镜像只更新运行环境（例如 Node.js 安全更新），不会更新 Zylos。镜像只发布 `latest` 标签，并且只在某个稳定版改动了镜像时才发布。1.0.1 之前创建的 Docker 部署（1.0.0 镜像的双数据卷布局或更早）无法迁移到这个镜像，请用新的数据卷重新开始。
+重建容器时，已安装的版本保留在 `zylos-home` 数据卷里。新镜像只带来运行环境的更新（例如 Node.js 安全更新），不会带来新版 Zylos。要使用新镜像，先拉取，再用相同的设置和同一个 `zylos-home` 数据卷重建容器；使用 Compose 时，先运行 `docker compose pull`，再运行 `docker compose up -d`。镜像只发布 `latest` 标签：只有当最高的稳定版相比上一个稳定版改动了 Dockerfile、容器启动脚本或安装脚本时，才会发布新镜像。1.0.1 之前创建的 Docker 部署（1.0.0 镜像的双数据卷布局或更早）无法迁移到这个镜像，请用新的数据卷重新开始。
 
 ### 从 0.9.x 升级到 1.0 [#upgrading-from-09x-to-10]
 
