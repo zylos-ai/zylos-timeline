@@ -77,12 +77,12 @@ Everything Zylos keeps is under `~/zylos/`:
 ```
 ~/zylos/
 ├── .env                    # Settings and credentials (TZ, domain, API keys)
-├── ZYLOS.md                # Your own standing instructions; never overwritten by upgrades
 ├── .zylos/                 # Core configuration (config.json, components.json)
 ├── .claude/skills/         # Skills: built-in and installed components
 ├── components/<name>/      # Each component's own config, data and logs
 ├── custom-hooks/session-start/  # Optional directives injected into every session
 ├── memory/                 # Shared memory
+│   └── ZYLOS.md            # Your own standing instructions; never overwritten by upgrades
 ├── comm-bridge/            # C4 database (c4.db)
 ├── scheduler/              # Scheduler database (scheduler.db)
 ├── activity-monitor/       # Supervisor state, logs and per-session runtime data

@@ -13,7 +13,7 @@ description: Zylos 的设置、凭据和自定义指令存放在哪里，以及�
 | 核心设置：域名、协议、通知语言、告警目标 | `~/zylos/.zylos/config.json` | `zylos config` |
 | 组件的设置 | `~/zylos/components/<name>/config.json` | 告诉 Agent、使用组件的管理命令，或编辑文件 |
 | Dashboard 的端口和监听地址 | `~/zylos/components/dashboard/config.json` | 编辑文件 |
-| 你给 Agent 的长期指令 | `~/zylos/ZYLOS.md` | 编辑文件，或告诉 Agent |
+| 你给 Agent 的长期指令 | `~/zylos/memory/ZYLOS.md` | 编辑文件，或告诉 Agent |
 | 已安装组件 | `~/zylos/.zylos/components.json` | 由命令行管理，请勿手动修改 |
 
 ## 环境文件：`~/zylos/.env`
@@ -44,8 +44,6 @@ TZ=America/New_York
 | `CLAUDE_CODE_OAUTH_TOKEN`、`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_BASE_URL` | Claude Code 的凭据及可选的自定义接口地址 |
 | `OPENAI_API_KEY`、`OPENAI_BASE_URL` | Codex 的凭据及可选的自定义接口地址 |
 | `HTTP_PROXY`、`HTTPS_PROXY` | 出站连接代理 |
-| `CLAUDE_BYPASS_PERMISSIONS` | `true`（默认）时 Agent 无需逐项授权即可无人值守地工作 |
-| `CODEX_BYPASS_PERMISSIONS` | 设为 `false` 可关闭 Zylos 为 Codex 设置的无人值守默认值 |
 
 要提高 `zylos add`、`zylos upgrade` 访问 GitHub 的频率上限，请在运行这些命令的 shell 里 export 一个只读的 `GITHUB_TOKEN`（或 `GH_TOKEN`）；CLI 读取的是环境变量，不是 `~/zylos/.env`。
 
@@ -88,7 +86,7 @@ zylos config unset <key>           # 删除某一项（仅部分键支持）
 
 组件会声明安装时需要的配置值。根据组件不同，`zylos add` 会把它们存入 `~/zylos/.env`（Telegram 和 Lark 就是这样），或存入组件自己的 `config.json`。
 
-手动修改组件文件后，重启它的服务：
+有些组件（例如 Telegram 和 Lark）修改 `config.json` 后无需重启即可生效；`~/zylos/.env` 中的值则在服务启动时读取。拿不准时，手动修改后重启它的服务：
 
 ```bash
 pm2 restart zylos-<name>
@@ -104,7 +102,9 @@ pm2 restart zylos-<name>
 
 ## 自定义指令
 
-Agent 的指令文件（例如 Claude Code 下的 `~/zylos/CLAUDE.md`）由 Zylos 的系统指令和你自己的 `~/zylos/ZYLOS.md` 组合而成。系统部分会在升级时被替换，`ZYLOS.md` 永远不会被覆盖。你的长期指令请写在这里。
+Agent 的指令文件（例如 Claude Code 下的 `~/zylos/CLAUDE.md`）由 Zylos 的系统指令和你自己的 `~/zylos/memory/ZYLOS.md` 组合而成。系统部分会在升级时被替换，`ZYLOS.md` 永远不会被覆盖。你的长期指令请写在这里。
+
+1.0 之前这个文件在 `~/zylos/ZYLOS.md`，升级时会自动搬过去。不要再往旧位置写：新会话不会读它，而且下次升级、运行 `zylos init` 或切换运行时，它会整份覆盖 `memory/ZYLOS.md`（被替换的文件以 `.bak-` 副本留在旁边）。
 
 如果某些规则需要在每个会话一开始就生效（比如工具链或平台规则），可以把 Markdown 文件放进 `~/zylos/custom-hooks/session-start/`。每次会话启动时按文件名顺序读取，可以用 `10-`、`20-` 这样的数字前缀排序。请尽量简短：这些内容每个会话都会加载。
 

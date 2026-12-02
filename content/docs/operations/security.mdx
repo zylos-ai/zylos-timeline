@@ -7,7 +7,7 @@ A Zylos agent acts on its own: it runs commands, edits files and sends messages.
 
 ## What the agent can do
 
-The agent runs with the permissions of the user account that installed Zylos. By default it works without permission prompts (`CLAUDE_BYPASS_PERMISSIONS=true` in `~/zylos/.env`), so it can do anything that account can do.
+The agent runs with the permissions of the user account that installed Zylos. Zylos starts every runtime (Claude Code, Codex and Antigravity) without permission prompts, so the agent can do anything that account can do.
 
 Treat that account accordingly: run Zylos on a machine or user account dedicated to it, and do not give that account access you would not give the agent.
 

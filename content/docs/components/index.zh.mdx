@@ -26,7 +26,7 @@ Zylos 的核心很小，能力靠**组件**扩展。核心提供每个 Agent 都
 | **rounds-client** | Rounds 服务端的管理客户端 | `zylos add rounds-client` |
 | **plane-client** | 自托管 Plane 社区版的客户端 | `zylos add plane-client` |
 
-组件库会不断更新。`zylos search` 总能显示最新列表，`zylos search <keyword>` 可按关键词筛选。
+组件库会不断更新。`zylos search` 显示最新列表（读不到在线组件库时，会退回到随当前 Zylos 版本附带的列表），`zylos search <keyword>` 可按关键词筛选。
 
 ## 安装组件时发生了什么
 
@@ -56,7 +56,7 @@ zylos info <name>              # 查看已安装组件的详情
 zylos list                     # 已安装的组件及版本
 zylos upgrade <name>           # 升级单个组件
 zylos upgrade --all            # 升级全部组件
-zylos uninstall <name>         # 卸载组件（保留数据）
+zylos uninstall <name>         # 卸载组件（默认保留数据，可按提示删除）
 zylos status                   # 服务健康状态
 ```
 

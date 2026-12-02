@@ -44,7 +44,12 @@ zylos add <name>
 zylos add telegram@0.2.0                    # 指定版本
 zylos add lark --branch feature/new-thing   # 指定 Git 分支（测试用）
 zylos add user/my-component                 # 官方组件库之外的 GitHub 仓库
+zylos add https://git.example.com/team/my-component.git   # 任意 Git 仓库
+zylos add ./my-component                    # 本地目录
+zylos add ./my-component.tar.gz             # 本地 .tar.gz 压缩包
 ```
+
+Git 仓库地址可以写成 `https://…`、`ssh://…` 或 `git@host:path`。Zylos 安装它最新的 `vX.Y.Z` 发布标签，加 `--branch` 则安装指定分支。本地路径必须以 `/`、`./`、`../` 或 `~/` 开头。
 
 来自官方组件库之外的组件会被标记为**第三方组件，未经 Zylos 团队验证**。安装前请先审阅代码，见[安全](/zh/docs/operations/security)。
 
@@ -88,6 +93,19 @@ Web 路由（第 5 步）或升级后钩子（第 6 步）出问题不会撤销�
 
 数据目录 `~/zylos/components/<name>/`（配置、日志、媒体文件）与代码分开存放，升级后设置依然保留。
 
+### 从 Git 仓库或本地副本安装的组件
+
+从 Git 仓库安装的组件从同一个仓库升级：`zylos upgrade <name>` 取它最新的发布标签（`--beta` 包含预发布版本，`--branch` 跟随指定分支）。
+
+从本地目录或压缩包安装的组件从本地副本升级。把新的目录或压缩包传给命令，代替组件名；Zylos 会从中读出组件名：
+
+```bash
+zylos upgrade ./my-component
+zylos upgrade ./my-component-1.2.0.tar.gz --yes
+```
+
+官方组件始终保留官方来源，不能改成从本地副本或其他仓库升级。
+
 ### 组件的本地修改
 
 如果你改过组件的文件，升级会做三方合并：
@@ -95,7 +113,7 @@ Web 路由（第 5 步）或升级后钩子（第 6 步）出问题不会撤销�
 - 你没改过的文件，直接换成新版本。
 - 只有你改过的文件，保留你的版本。
 - 你和新版本都改过的文件，改动不重叠时自动合并。
-- 发生冲突时，安装新版本，你的版本保存在 `~/zylos/.claude/skills/<name>/.backup/<timestamp>/conflicts/` 下。升级输出会列出每个冲突，Agent 可以根据备份重新应用你的修改。
+- 发生冲突时，安装新版本，你的版本通常保存在 `~/zylos/.claude/skills/<name>/.backup/<timestamp>/conflicts/` 下。升级输出会列出每个冲突及其副本的保存路径，Agent 可以根据备份重新应用你的修改。
 
 如果想放弃本地修改、完全采用新版本，使用 `zylos upgrade <name> --mode overwrite`。
 
@@ -122,14 +140,13 @@ zylos upgrade --self            # 升级
 
 升级期间，Zylos 会停止服务，为数据库（通信记录、调度器和 Dashboard）做经过校验的快照，安装新版本，迁移数据库，合并内置技能，然后重启。如果升级在前期阶段失败，Zylos 可以恢复原来的版本、代码和数据库，前提是保存的快照和已停止的服务都能校验通过；否则它会停下来，保留相关材料供你检查。一旦升级越过截止点（数据库迁移完成、开始发布新的设置和指令之后），失败就只能用 `zylos upgrade --resume-finalize` 向前修复，绝不会恢复旧快照。
 
-**请始终使用 `zylos upgrade --self`。** 不要用 `npm install -g` 升级已经初始化的机器：它只替换了软件包，跳过了服务、依赖和数据的设置。如果已经这样做了，请运行 `zylos init` 完成设置。
+**请始终使用 `zylos upgrade --self`。** 不要用 `npm install -g` 升级已经初始化的机器：它只替换了软件包，跳过了服务、依赖和数据的设置。如果已经这样做了，请按[安装](/zh/docs/getting-started/installation#upgrading)中的步骤补完。
 
 升级后，请按[升级后检查](/zh/docs/operations/troubleshooting#升级-zylos-之后)逐项确认。
 
 ### 从 0.9.x 升级到 1.0
 
-- Zylos 1.0 已内置 Dashboard。如果装过独立的 `dashboard` 组件，请先卸载并保留数据：`zylos uninstall dashboard --yes`。在此之前，升级会以 `DASHBOARD_STILL_INSTALLED` 停止。
-- 支持从 0.9.3 及之后的稳定版升级。更早的版本请先运行 `zylos upgrade --self --branch release/0.9.3`，用 `zylos --version` 确认已是 0.9.3，再重新执行升级。
+从 0.9.x 升级需要额外几步，具体取决于当前版本。请按[从 0.9.x 升级到 1.0](/zh/docs/getting-started/installation#upgrading-from-09x-to-10) 操作。
 
 ### 核心升级中断时
 

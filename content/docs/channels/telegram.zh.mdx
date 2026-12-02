@@ -42,7 +42,7 @@ zylos add telegram
 1. 在 Telegram 中按用户名找到你的机器人。
 2. 点击 **Start**，或发送任意消息。
 
-**第一个给机器人发消息的人会成为它的所有者（owner）。** 请在安装后立即由你本人完成这一步。Zylos 回复后，渠道就可以使用了。
+**第一个私聊机器人的人会成为它的所有者（owner）。** 请在安装后、把机器人拉进任何群之前，由你本人完成这一步：在有所有者之前拉进的群不会被配置。Zylos 回复后，渠道就可以使用了。
 
 确认是否成功：
 
@@ -61,20 +61,20 @@ pm2 status zylos-telegram
 | 策略 | 谁可以私聊机器人 |
 |------|------------------|
 | `owner` | 仅所有者（默认） |
-| `allowlist` | 所有者和 `dmAllowFrom` 中的用户 |
+| `allowlist` | 所有者和 `dmAllowFrom` 中的用户（数字用户 ID 或用户名；Agent 只能主动给数字 ID 发消息） |
 | `open` | 任何人 |
 
 **群聊**（`groupPolicy`）：
 
 | 策略 | 机器人在哪些群里工作 |
 |------|----------------------|
-| `allowlist` | 仅已配置的群（默认） |
+| `allowlist` | 仅已配置的群（默认）；所有者 @ 机器人是例外，见[群聊](#groups) |
 | `open` | 任何群 |
 | `disabled` | 不在任何群工作，所有者也不例外 |
 
 最简单的改法是直接告诉 Agent，例如“把 @alice 加到 Telegram 白名单”或“把这个群设为 smart 群”。
 
-## 群聊
+## 群聊 [#groups]
 
 **把机器人拉进群：**
 
@@ -85,6 +85,8 @@ pm2 status zylos-telegram
 
 - `mention`：只有被 @ 时才回复
 - `smart`：接收群里的所有消息，不需要 @
+
+两种模式下，都只有所有者和该群 `allowFrom` 列表中的成员能和机器人对话。列表为空或为 `*` 时，所有成员都可以。
 
 **smart 群需要先处理 Telegram 的群隐私模式。** 机器人默认开启群隐私模式，此时 Telegram 不会把群里的普通消息发给它。二选一：
 
@@ -112,11 +114,11 @@ $ADM add-group <chat_id> <name> [mention|smart]
 $ADM remove-group <chat_id>
 $ADM set-group-policy <disabled|allowlist|open>
 $ADM set-group-mode <chat_id> <mention|smart>
-$ADM set-group-allowfrom <chat_id> <id1,id2>   # 某个群内允许的发送者
+$ADM set-group-allowfrom <chat_id> <id1> [id2 ...]   # 某个群内允许的发送者（用空格分隔）
 $ADM help                                      # 全部命令
 ```
 
-修改后重启服务：
+访问权限的修改从下一条消息起生效，无需重启。修改 `~/zylos/.env` 中的 `TELEGRAM_BOT_TOKEN` 或 `TELEGRAM_PROXY_URL` 后，需要重启服务：
 
 ```bash
 pm2 restart zylos-telegram

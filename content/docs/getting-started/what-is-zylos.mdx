@@ -17,7 +17,7 @@ Zylos runs the agent on your own Linux server or Mac and gives it what it needs 
 | **Scheduler** | Ask for a reminder, a recurring report or a check later today. The scheduler wakes the agent at the right time, also while you are away. |
 | **Channels** | Talk to the agent in Dashboard, or install a channel such as Telegram or Lark and talk to it in the chat apps you already use. |
 | **Self-maintenance** | A guardian service watches the agent, restarts it when it stops and runs regular health checks. Alerts reach you when something needs attention. |
-| **Multi-session** | Each DM, group chat, forum topic and Dashboard conversation gets its own session, so several conversations can run at once without mixing their context. All sessions share one identity, one memory and one set of skills, and they can hand work to each other. |
+| **Multi-session** | In multi-session mode (the default), each DM, group chat, forum topic and Dashboard conversation on a channel that supports it gets its own session, so several conversations can run at once, as many as the machine has room for, without mixing their context. All sessions share one identity, one memory and one set of skills, and they can hand work to each other. |
 | **Dashboard** | A browser app installed with Zylos: conversations with your agent, live state, usage and cost, schedules, memory files and settings. |
 
 Zylos works with three AI runtimes: Claude Code (the default), Codex and Antigravity. You can switch between them later and keep your memory, skills and channels. See [AI runtimes](/docs/getting-started/runtimes).
@@ -30,7 +30,7 @@ Because the agent can write code, it can also extend itself: install components 
 - Say "remind me to check the deployment in two hours", and get the reminder in your chat app.
 - Add the agent to a team group chat to answer questions, track decisions and keep shared context.
 - Ask it to research a topic in a separate Dashboard conversation and report back when it is done.
-- Tell it something once. It writes it to memory and does not need to be told again.
+- Ask it to remember something. It writes it to memory, so later sessions know it too.
 
 ## Where it runs
 

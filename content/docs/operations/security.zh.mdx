@@ -7,7 +7,7 @@ Zylos Agent 会自主行动：执行命令、修改文件、发送消息。因�
 
 ## Agent 能做什么
 
-Agent 以安装 Zylos 的那个系统用户的权限运行。默认情况下它无需逐项授权（`~/zylos/.env` 中 `CLAUDE_BYPASS_PERMISSIONS=true`），这个账号能做的事它都能做。
+Agent 以安装 Zylos 的那个系统用户的权限运行。Zylos 以无需逐项授权的方式启动所有运行时（Claude Code、Codex 和 Antigravity），这个账号能做的事 Agent 都能做。
 
 请据此对待这个账号：给 Zylos 使用专门的机器或系统用户，不要让这个账号拥有你不愿交给 Agent 的权限。
 

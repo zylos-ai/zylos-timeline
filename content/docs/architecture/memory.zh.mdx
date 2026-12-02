@@ -60,7 +60,7 @@ node ~/zylos/.claude/skills/zylos-memory/scripts/memory-status.js
 
 ## 记忆如何更新
 
-**对话过程中。** 当你让 Agent 记住某件事、记录一条规则或改变行为方式时，它会立即写入：全局规则写进 `~/zylos/ZYLOS.md`，只针对当前对话的规则写进该对话的 `rules.md`，约定写进 `preferences.md`，以此类推。所有者以外的人提出的规则，会先转给所有者批准。
+**对话过程中。** 当你让 Agent 记住某件事、记录一条规则或改变行为方式时，它会立即写入：全局规则写进 `~/zylos/memory/ZYLOS.md`，只针对当前对话的规则写进该对话的 `rules.md`，约定写进 `preferences.md`，以此类推。所有者以外的人提出的规则，会先转给所有者批准。
 
 **每晚：记忆整理（dreaming）。** 每天 02:00（实例时区），活动监控器启动一个独立进程，读取所有会话当天已投递的对话，然后：
 
@@ -71,7 +71,7 @@ node ~/zylos/.claude/skills/zylos-memory/scripts/memory-status.js
 
 规则或性格修改建议会发给 Origin，由 Origin 征得所有者同意后再应用。dreaming 发现变化时，所有者也会收到一份简短摘要。dreaming 运行期间，各会话照常工作。如果 02:00 时机器没开，当天稍后会补跑。
 
-**每周：清理。** 在清理日（默认周日）dreaming 成功后，进程会查找重复页面，复查超过 30 天未变的活跃页面，把超过 30 天的已完成和已放弃页面归档，并压缩超过 24 KiB 的页面。被压缩页面的原文会保存在归档中。
+**每周：清理。** 在清理日（默认周日）dreaming 成功后，进程会查找重复页面，复查超过 30 天未变的活跃页面，把超过 30 天的已完成和已放弃页面归档，并压缩超过 24 KiB 的页面。被压缩页面的原文会保存在归档中。它还会审查 `~/zylos/memory/ZYLOS.md` 中的全局规则，把删除或精简措辞的建议和其他规则修改一样交给 Origin，由你审阅。
 
 **每晚：快照。** 每天 03:00，`memory/` 目录会提交到本地 git 仓库。超过 50 MB 的文件不纳入提交。不会推送到任何地方。
 
@@ -83,7 +83,7 @@ node ~/zylos/.claude/skills/zylos-memory/scripts/memory-status.js
 | 每周清理日（0 = 周日） | `zylos config set memory_tidy_weekday <0-6>` | `0` |
 | dreaming 使用的模型 | `zylos config set memory_dream_model <model>` | 运行时默认值 |
 | dreaming 的推理强度（对 Antigravity 无效） | `zylos config set memory_dream_effort <effort>` | 运行时默认值 |
-| 规则修改无需所有者批准 | `zylos config set memory_dream_skip_owner_approval true` | 关闭 |
+| 规则修改无需所有者批准（删除全局规则仍需你批准） | `zylos config set memory_dream_skip_owner_approval true` | 关闭 |
 
 dreaming 时间请设在凌晨：如果设在白天，两个日历日的消息可能被记进同一篇日记。模型和推理强度按运行时分别保存；`zylos config unset memory_dream_model` 恢复默认。Dashboard 设置中修改的是同一组值。
 
@@ -91,7 +91,7 @@ dreaming 时间请设在凌晨：如果设在白天，两个日历日的消息�
 
 | 你想要 | 放在 |
 |---|---|
-| 对这台机器上每个会话都生效的常驻指令 | `~/zylos/ZYLOS.md`（加入 Agent 的指令；升级时不会被覆盖） |
+| 对这台机器上每个会话都生效的常驻指令 | `~/zylos/memory/ZYLOS.md`（加入 Agent 的指令；升级时不会被覆盖） |
 | 每个会话一开始就注入的简短机器或部署规则 | `~/zylos/custom-hooks/session-start/` 中的一个 `.md` 文件 |
 | 只对某一个对话生效的规则 | 该对话的 `memory/session-groups/<group>/rules.md` |
 | Agent 在相关时才查阅的约定 | `memory/reference/preferences.md` |

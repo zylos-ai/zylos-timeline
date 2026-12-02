@@ -32,9 +32,11 @@ zylos logs [type]         # Follow a log: activity (default), scheduler, caddy o
 zylos attach              # Attach to the agent's tmux session (Ctrl+B then D to detach)
 zylos shell               # Chat with the agent from the terminal
 zylos start               # Start all services
-zylos restart             # Restart the services
+zylos restart             # Restart activity-monitor, scheduler and c4-dispatcher
 zylos stop                # Stop scheduler, c4-dispatcher and activity-monitor
 ```
+
+`zylos restart` does not restart Dashboard, Caddy or components; restart those with `pm2 restart <name>`.
 
 `zylos status --json` gives the session and agent information in machine-readable form. It leaves out the PM2 services and disk space shown in the text output.
 

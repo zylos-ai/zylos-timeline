@@ -59,7 +59,7 @@ Like any other group, Origin sleeps when idle. Dashboard then shows it as "Sleep
        └──────────────────────── next message ────────────────────────┘
 ```
 
-**Start.** A group's session starts when a message or task for that group arrives. It does not run before then. The new session receives its startup context: identity, standing instructions (including the group's rules), the references index, the group's recent conversation since its last handoff, and onboarding on a fresh install.
+**Start.** A group's session starts when a message or task for that group arrives. It does not run before then, unless you start it yourself with `zylos group start` (see [Managing sessions](#managing-sessions)). The new session receives its startup context: identity, standing instructions (including the group's rules), the references index, the group's recent conversation since its last handoff, and onboarding on a fresh install.
 
 **Work.** Messages that arrive while the session is working are handed over as soon as it can accept input, so the agent can take them into account. Tasks marked to wait for idle wait until it has finished.
 
@@ -119,11 +119,14 @@ Most of this is visible and adjustable in Dashboard, which shows every conversat
 | Show the mode and any switch in progress | `zylos session-mode status` |
 | Switch mode | `zylos session-mode switch single` or `multi` |
 | Watch Origin's terminal | `zylos attach` |
+| Start a group's session without a message | `zylos group start --group <group> [--evict-exempt]` |
 | Read or change one group's runtime or model | `zylos group runtime get --group <group>`, `zylos group model ...` |
 | Let one group answer for another | `zylos host attach <group> --to <target>` |
 | End that arrangement | `zylos host detach <group>` |
 | List hosting arrangements | `zylos host list` |
 | Delete a conversation | `zylos group delete <group>` (previews first; add `--yes` to delete) |
+
+`zylos group start` cannot start Origin. With `--evict-exempt`, the session is not put to sleep to free a slot for another conversation; it is still reclaimed when idle or when memory runs low.
 
 Changing a group's runtime or model with `set` first lists the running session it would restart. Run the command again with `--yes` to save and restart it.
 

@@ -7,13 +7,13 @@ description: 一条命令安装 Zylos，确认运行正常，以及之后如何�
 
 你需要：
 
-- **一台 Linux 服务器或 Mac**，x64 或 arm64 架构。Linux 上安装脚本会用 `apt-get`、`dnf` 或 `yum`，需要 root 或 `sudo`；macOS 上需要先装好 [Homebrew](https://brew.sh)。
+- **一台 Linux 服务器或 Mac**，x64 或 arm64 架构，并且装有 `curl`（安装命令要用它）。安装脚本需要补装缺少的软件包时，Linux 上用 `apt-get`、`dnf` 或 `yum`，需要 root 或 `sudo`；macOS 上用 [Homebrew](https://brew.sh)。
 - **一个 AI 运行时的账号。** 默认使用 Claude Code，搭配 [Claude](https://claude.ai) 订阅或 Anthropic API Key。也可以改用 Codex（OpenAI）或 Antigravity（Gemini API Key），见 [AI 运行时](/zh/docs/getting-started/runtimes)。
 - **一个可信的环境。** Agent 以你的用户身份运行，拥有完整权限。任何能访问这台机器或能和 Agent 对话的人，都能让它执行命令。
 
 没有服务器，或者不想自己维护？也可以在 [OpenMax](https://openmax.com/zh-Hans/capabilities/zylos) 上直接用托管版 Zylos。
 
-缺什么安装脚本就补什么：curl、git、tmux（要求 3.2a 及以上）、Node.js 和 `zylos` CLI。如果没有 Node.js，脚本会通过 [nvm](https://github.com/nvm-sh/nvm) 安装 Node.js 24。Zylos 要求 Node.js 20.20.0 及以上。安装脚本只会替换低于 20 的 Node.js；如果你已经装了更早的 20.x 版本，请先自行升级。如果你自己管理 Node.js，请固定使用一个稳定版本：全局安装的 npm 包（包括 Zylos）是跟着安装它的那个 Node.js 版本走的，切换版本后会找不到。
+缺什么安装脚本就补什么：git、tmux、Node.js 和 `zylos` CLI。Zylos 要求 tmux 3.2a 及以上，但安装脚本不会升级已经装好的 tmux，请先用 `tmux -V` 确认版本。如果没有 Node.js，脚本会通过 [nvm](https://github.com/nvm-sh/nvm) 安装 Node.js 24。Zylos 要求 Node.js 20.20.0 及以上。安装脚本只会替换低于 20 的 Node.js；如果你已经装了更早的 20.x 版本，请先自行升级。如果你自己管理 Node.js，请固定使用一个稳定版本：全局安装的 npm 包（包括 Zylos）是跟着安装它的那个 Node.js 版本走的，切换版本后会找不到。
 
 ## 安装
 
@@ -28,11 +28,11 @@ curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/in
 3. 安装缺少的依赖和 `zylos` CLI。
 4. 运行 `zylos init`：询问使用哪个运行时、如何登录，安装运行时 CLI，创建包含记忆、技能和服务的 `~/zylos/` 目录，启动后台服务并拉起你的 Agent。
 
-最后，`zylos init` 会打印 **Dashboard 地址和一个新生成的 Dashboard 密码**。密码只显示这一次，请立即保存。如果丢了，运行 `zylos dashboard reset-password` 重新生成。
+最后，`zylos init` 会打印 **Dashboard 地址和一个新生成的 Dashboard 密码**。密码只在 init 新生成它时显示，而且只显示这一次，请立即保存。如果丢了，运行 `zylos dashboard reset-password` 重新生成。
 
 要在当前终端里直接使用 `zylos` 命令，执行安装脚本提示的 `source` 命令（例如 `source ~/.bashrc`），或者新开一个终端。
 
-在已经装好的机器上，`zylos init` 可以重复运行：它只补齐缺的部分，已经配置好的保持不变。如果上一次安装中途停止，init 会问你要 **继续（Continue）** 还是 **重新开始（Start fresh）**。继续会保留所有内容。重新开始会删除受管目录（技能、配置、已安装的组件及其数据），保留记忆、日志、`.env`、`CLAUDE.md` 和你的其他文件。除非你愿意丢掉组件数据，否则请选继续。
+在已经装好的机器上，`zylos init` 可以重复运行：它只补齐缺的部分，已经配置好的保持不变，并会重启核心服务。如果上一次安装中途停止，而 init 以交互方式运行，它会问你要 **继续（Continue）** 还是 **重新开始（Start fresh）**。继续会保留所有内容。重新开始会删除受管目录（技能、配置、已安装的组件及其数据），保留记忆、日志、`.env`、`CLAUDE.md` 和你的其他文件。除非你愿意丢掉组件数据，否则请选继续。
 
 下一步：[上手第一步](/zh/docs/getting-started/first-steps)。
 
@@ -101,9 +101,9 @@ curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/in
 | `ZYLOS_DOMAIN` | `--domain` |
 | `ZYLOS_PROTOCOL`（`https` 或 `http`） | `--https` / `--no-https` |
 
-优先级：命令行参数 > 环境变量 > `~/zylos/.env` 中已保存的值。例外：已经保存在 `.env` 里的 Claude 凭证不会被环境变量覆盖。运行 `zylos init --help` 查看全部选项，其中包括用于 Bearer 认证的 Claude 兼容接口的 `--auth-token`。
+优先级：命令行参数 > 环境变量 > `~/zylos/.env` 中已保存的值。例外：已经保存在 `.env` 里的 Claude 凭证不会被环境变量覆盖。运行 `zylos init --help` 查看全部选项，其中包括用于 Bearer 认证的 Claude 兼容接口的 `--auth-token`。安装脚本不会转发 `--auth-token`；请改用 `ANTHROPIC_AUTH_TOKEN` 环境变量，或者自己把这个参数传给 `zylos init`。
 
-直接运行 `zylos init` 时的退出码：`0` 成功；`1` 致命错误（例如 token 无效）；`2` 部分成功（例如 Caddy 下载失败，但其余都已完成）。安装脚本不会传递这个退出码：即使 init 失败，脚本也可能以 `0` 退出。在自动化流程中，请用 `--no-init` 安装，再自己运行 `zylos init`（在新的 shell 里，或先执行脚本打印的 `source` 命令）并检查它的退出码。init 返回 `0` 也不代表一切都在运行（例如某个服务没有启动，或 Dashboard 路由失败），所以还要做[确认安装成功](#check-that-it-worked)中的检查：`zylos status` 中核心服务都在线，并且 Dashboard 登录页能在你配置的地址打开。
+`zylos init` 的退出码：`0` 成功；`1` 致命错误（例如 token 无效）；`2` 部分成功（例如 Caddy 下载失败，但其余都已完成）。安装脚本以它运行的 `zylos init` 的退出码退出，自动化流程可以直接检查脚本的退出码。返回 `0` 也不代表一切都在运行（例如某个服务没有启动，或 Dashboard 路由失败），所以还要做[确认安装成功](#check-that-it-worked)中的检查：`zylos status` 中核心服务都在线，并且 Dashboard 登录页能在你配置的地址打开。
 
 在 CI、Kubernetes 等共享环境中运行时，请同时提供 `GITHUB_TOKEN`，让 `zylos add` 和 `zylos upgrade` 使用已认证的 GitHub API 配额。
 
@@ -129,7 +129,7 @@ docker run -d --name zylos \
   ghcr.io/zylos-ai/zylos-core:latest
 ```
 
-容器需要 Docker 24 及以上，并提供 `CLAUDE_CODE_OAUTH_TOKEN`（Claude 订阅）或 `ANTHROPIC_API_KEY` 之一。`latest` 镜像跟随最新稳定版。
+容器需要 Docker 24 及以上，并提供 `CLAUDE_CODE_OAUTH_TOKEN`（Claude 订阅）或 `ANTHROPIC_API_KEY` 之一。要用 Codex，改为提供 `OPENAI_API_KEY` 或 `CODEX_API_KEY`：只提供了 Codex 凭据时，容器会运行 Codex。设置 `ZYLOS_RUNTIME`（`claude` 或 `codex`）可以自己指定运行时，它总是优先。`latest` 镜像跟随最新稳定版。
 
 容器启动时不会打印 Dashboard 密码。容器启动后，在你的终端里生成一个：
 
@@ -143,15 +143,15 @@ docker exec -it zylos zylos dashboard reset-password
 
 ## Windows、ChromeOS 等其他平台
 
-安装脚本只支持 Linux 和 macOS。在任何能运行 Claude Code 的电脑上，都可以通过 SSH 把 Zylos 装到一台远程 Linux 或 macOS 机器上：
+安装脚本只支持 Linux 和 macOS。在其他电脑上，先通过 SSH 登录一台 Linux 或 macOS 机器：
 
 ```bash
-claude --ssh user@your-linux-server
+ssh user@your-linux-server
 ```
 
-这时 Claude 运行在远程机器上。直接对它说"Install Zylos on this machine"，或者在这个会话里运行上面的安装命令。
+然后在那台机器上运行上面的安装命令。
 
-## 升级
+## 升级 [#upgrading]
 
 先检查是否有新版本，再升级：
 
@@ -161,10 +161,25 @@ zylos upgrade --self
 ```
 
 - 默认情况下，`zylos upgrade --self` 只在当前已安装的主版本内升级。要升到新的主版本，需要指定版本号：`zylos upgrade --self --version 1.0.0`。不允许降级。
-- 升级的起点必须是 0.9.3 或更高版本。更早的安装先运行 `zylos upgrade --self --branch release/0.9.3`，用 `zylos --version` 确认后，再执行一次升级。
-- 已经初始化过的机器不要用 `npm install -g` 升级：那样只更新了软件包，跳过了服务、依赖和数据的处理步骤。如果已经这样做了，运行 `zylos init` 补完。
+- 已经初始化过的机器不要用 `npm install -g` 升级：那样只更新了软件包，跳过了服务、依赖和数据的处理步骤，包括数据库迁移。如果已经这样做了，先运行 `zylos init` 补完设置，再运行 `zylos upgrade --self --check`；如果它列出需要迁移的数据库，运行 `zylos upgrade --self` 完成迁移。
 
 升级后做和安装后同样的检查：`zylos status` 显示四个核心服务在线，Dashboard 登录页能正常打开。备份、恢复和限制等细节见 [自升级与恢复指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md)。
+
+### 从 0.9.x 升级到 1.0 [#upgrading-from-09x-to-10]
+
+1. **如果装了独立的 Dashboard 组件，先卸载。** Zylos 1.0 自带 Dashboard。如果 `zylos list` 里有 `dashboard`，运行 `zylos uninstall dashboard --yes`；它的数据会保留，由 1.0 自带的 Dashboard 接管。不卸载的话，升级会在改动任何东西之前停下，并报 `DASHBOARD_STILL_INSTALLED`。
+2. **检查 tmux。** `tmux -V` 必须显示 3.2a 或更高版本。升级不会更新 tmux。
+3. **按当前版本运行对应的命令**（用 `zylos --version` 查看）：
+
+   | 当前版本 | 命令 |
+   |---|---|
+   | 0.9.4、0.9.5 或 0.9.6 | `zylos upgrade --self --version 1.0.0`（直接运行 `zylos upgrade --self` 只会停留在 0.9.x） |
+   | 0.9.3 | `zylos upgrade --self` |
+   | 0.9.2 及更早 | `zylos upgrade --self --branch release/0.9.3`（CLI 需为 0.1.6 及以上），用 `zylos --version` 确认是 0.9.3 后，再运行 `zylos upgrade --self` |
+
+4. **等系统切换会话。** 不要自己重启旧的 Agent 会话：系统会关闭它，并把实例切换为多会话模式（每个对话一个会话）。等到 `zylos session-mode status` 显示 `Session mode: multi` 和 `Transition: none`，再做上面的检查。想继续用一个共享会话的话，在这之后运行 `zylos session-mode switch single`。
+5. **登录 Dashboard。** 如果不知道 Dashboard 密码（包括升级过程中自动生成的密码），运行 `zylos dashboard reset-password` 获取新密码。
+6. **Fleet 里的每台机器都要升级。** 1.0 的 Dashboard 会把仍在 0.9.x 的机器显示为“版本不支持”。
 
 Docker 部署则拉取新镜像并重建容器（使用 Compose 时为 `docker compose pull && docker compose up -d`）。
 

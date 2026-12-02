@@ -114,12 +114,14 @@ pm2 status zylos-lark
 2. 搜索你的应用并添加。
 3. @ 机器人即可对话。
 
-每个群、以及群里的每个话题，都有独立的会话。详见[会话](/zh/docs/architecture/sessions)。
+每个群都有独立的会话，群里的每个话题（消息话题）也各有独立的会话。话题之外的普通回复和引用仍归在群的会话里。详见[会话](/zh/docs/architecture/sessions)。
 
 群模式：
 
 - `mention`：只有被 @ 时才回复
 - `smart`：接收群里所有用户发的消息，不需要 @。这需要[第三步](#第三步开通权限)中的 `im:message.group_msg` 权限；没有它，Lark 只会推送 @ 机器人的消息。
+
+两种模式下，都只有所有者和该群 `allowFrom` 列表中的成员（user ID 或 open ID）能和机器人对话。列表为空或为 `*` 时，所有成员都可以。
 
 ## 谁可以和机器人对话
 
@@ -146,11 +148,11 @@ $ADM list-groups
 $ADM add-group <chat_id> <name> [mention|smart]
 $ADM remove-group <chat_id>
 $ADM set-group-policy <disabled|allowlist|open>
-$ADM set-group-allowfrom <chat_id> <id1,id2>   # 某个群内允许的发送者
+$ADM set-group-allowfrom <chat_id> <id1> [id2 ...]   # 某个群内允许的发送者（用空格分隔）
 $ADM help                                      # 全部命令
 ```
 
-修改后重启服务：`pm2 restart zylos-lark`。
+访问权限的修改无需重启即可生效：服务会自动重新加载配置文件。修改 `~/zylos/.env` 中的凭据、`transport` 或 `webhook_port` 后，需要运行 `pm2 restart zylos-lark`。
 
 ## Lark 文档与其他工具
 
@@ -216,7 +218,13 @@ Caddy 会把 `/lark/webhook` 转发到组件在本机 `3457` 端口的监听程�
 
 **App ID 或 Secret 填错**
 
-改正 `~/zylos/.env` 中的 `LARK_APP_ID` 和 `LARK_APP_SECRET`，然后运行 `pm2 restart zylos-lark`。
+改正 `~/zylos/.env` 中的 `LARK_APP_ID` 和 `LARK_APP_SECRET`，然后运行 `pm2 restart zylos-lark`。重启不会更新 `lark-cli` 的凭据（Agent 用它操作 Lark 文档等工具），还要同步一次：
+
+```bash
+node -e "import('$HOME/zylos/.claude/skills/lark/hooks/post-install-shared.js').then(m => m.syncCredentialsToLarkCli())"
+```
+
+如果 App ID 变了，之前用 `lark-cli auth login` 登录过的用户需要重新登录。
 
 **Webhook 校验失败**（仅 Webhook 模式）
 

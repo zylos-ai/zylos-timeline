@@ -32,9 +32,11 @@ zylos logs [type]         # 实时查看日志：activity（默认）、schedule
 zylos attach              # 进入 Agent 的 tmux 会话（按 Ctrl+B 再按 D 退出）
 zylos shell               # 在终端里和 Agent 对话
 zylos start               # 启动所有服务
-zylos restart             # 重启服务
+zylos restart             # 重启 activity-monitor、scheduler 和 c4-dispatcher
 zylos stop                # 停止 scheduler、c4-dispatcher 和 activity-monitor
 ```
+
+`zylos restart` 不会重启 Dashboard、Caddy 和组件；它们请用 `pm2 restart <name>` 重启。
 
 `zylos status --json` 以机器可读的格式输出会话和 Agent 信息，但不包含文本输出里的 PM2 服务和磁盘空间。
 

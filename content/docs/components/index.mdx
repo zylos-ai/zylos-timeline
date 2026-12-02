@@ -26,7 +26,7 @@ Official capability components:
 | **rounds-client** | Management client for a Rounds server | `zylos add rounds-client` |
 | **plane-client** | Client for self-hosted Plane Community Edition | `zylos add plane-client` |
 
-The registry changes over time. `zylos search` always shows the current list, and `zylos search <keyword>` filters it.
+The registry changes over time. `zylos search` shows the current list (if the online registry cannot be reached, it falls back to the list that came with your Zylos version), and `zylos search <keyword>` filters it.
 
 ## What installing a component does
 
@@ -56,7 +56,7 @@ zylos info <name>              # Details of an installed component
 zylos list                     # Installed components and versions
 zylos upgrade <name>           # Upgrade one component
 zylos upgrade --all            # Upgrade all components
-zylos uninstall <name>         # Remove a component (keeps its data)
+zylos uninstall <name>         # Remove a component (keeps its data unless you choose to delete it)
 zylos status                   # Service health
 ```
 

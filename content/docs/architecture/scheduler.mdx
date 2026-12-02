@@ -44,6 +44,29 @@ So a reminder you ask for in a Telegram group fires in that group's session, whi
 
 Durations accept natural language (`"1 hour 30 minutes"`), short forms (`30m`, `2h`, `1d`) or a number of seconds.
 
+## Script tasks
+
+A task can run a shell command instead of handing a prompt to the agent. This suits routine checks: the script decides whether anything needs attention, so a run that finds nothing wrong does not wake the agent and costs no tokens.
+
+- The command runs with `/bin/sh -c` in the Zylos directory, as the user that runs Zylos.
+- **Exit code 0 is success.** Nothing is sent to the agent, and the scheduler keeps none of the output.
+- **On failure or timeout**, the scheduler sends the agent one message with the command, the result and the last 4 KiB of its output. If the task also has a prompt, it is included as instructions. The message goes to the session the task runs in (see [Where a task runs](#where-a-task-runs)), with the task's priority.
+- A script times out after **10 minutes** by default; `--timeout` changes this.
+- While a run is still going, the same task does not start again; runs that fall due meanwhile are skipped.
+
+A script that belongs to no skill or project is kept in its own folder, `~/zylos/scheduler/scripts/<task-id>/`. Because the task ID is known only after the task exists, create the task paused, write the script, then enable it:
+
+```bash
+CLI=~/zylos/.claude/skills/scheduler/scripts/cli.js
+node $CLI add "Check which directories use the most space and report findings." \
+  --name "Disk space check" --cron "0 9 * * *" --paused --json \
+  --command 'sh "$ZYLOS_DIR/scheduler/scripts/$ZYLOS_SCHEDULER_TASK_ID/run.sh"'
+# Save run.sh in ~/zylos/scheduler/scripts/<task-id>/, using the ID from the output
+node $CLI resume <task-id>
+```
+
+The scheduler sets `ZYLOS_DIR` (the Zylos directory) and `ZYLOS_SCHEDULER_TASK_ID` for the command. Keep scripts out of `workspace` and `/tmp`, where cleanup can remove them. If you want a record of successful runs, have the script write its own log, for example in the same folder. When you remove such a task, delete its folder too.
+
 ## Command reference
 
 The agent uses this CLI; you can use it too.
@@ -70,6 +93,9 @@ node $CLI add "Backup data" --cron "0 2 * * *" --miss-threshold 86400
 | `--reply-channel`, `--reply-endpoint` | Where the task runs and reports; give both or neither | None |
 | `--block-queue-until-idle` | Wait until the session is idle, and hold later deliveries until this one settles. For maintenance, not for notifications | Off |
 | `--miss-threshold <seconds>` | Skip a run that is overdue by more than this | `300` |
+| `--command "<shell>"` | Make it a [script task](#script-tasks); the prompt becomes optional | None |
+| `--timeout "<duration>"` | Time limit of a script task | 10 minutes |
+| `--paused` | Create the task paused; enable it with `resume` | Off |
 | `--json` | Print the result as JSON. Use it when you need to know whether the command succeeded | Off |
 
 ### Query
@@ -88,6 +114,7 @@ node $CLI update <task-id> --cron "0 10 * * *"     # New schedule
 node $CLI update <task-id> --prompt "New text"     # New task text
 node $CLI update <task-id> --in "30 minutes"       # Re-enable a failed or completed one-time task
 node $CLI update <task-id> --clear-reply           # Remove the reply target
+node $CLI update <task-id> --command '<shell>'     # Set or replace a script task's command
 node $CLI pause <task-id>
 node $CLI resume <task-id>
 node $CLI remove <task-id>                         # Deletes the task and its history
