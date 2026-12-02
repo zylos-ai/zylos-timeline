@@ -9,7 +9,7 @@ A Zylos agent acts on its own: it runs commands, edits files and sends messages.
 
 The agent runs with the permissions of the user account that installed Zylos. When Zylos starts an agent session on a native installation, it launches the runtime (Claude Code, Codex or Antigravity) with that runtime's option for skipping approval prompts. What the agent can do is then limited by that account's operating-system permissions, not by prompts.
 
-The Docker image is different: its start script reads `CLAUDE_BYPASS_PERMISSIONS` and `CODEX_BYPASS_PERMISSIONS` (both `true` by default) when it starts the container's agent session. See [Configuration](/docs/components/configuration#environment-file-zylosenv).
+In Docker, Zylos is installed inside the container in the same way, so the same applies to the container's `zylos` user.
 
 Treat that account accordingly: run Zylos on a machine or user account dedicated to it, and do not give that account access you would not give the agent.
 

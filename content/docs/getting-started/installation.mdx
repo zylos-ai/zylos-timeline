@@ -122,14 +122,15 @@ Use this only for a first install. To upgrade, use `zylos upgrade --self` (below
 
 ```bash
 docker run -d --name zylos \
-  -e CLAUDE_CODE_OAUTH_TOKEN=YOUR_TOKEN_HERE \
+  --init --restart unless-stopped \
   -p 3470:3470 \
-  -v zylos-data:/home/zylos/zylos \
-  -v claude-config:/home/zylos/.claude \
+  -v zylos-home:/home/zylos \
   ghcr.io/zylos-ai/zylos-core:latest
+
+docker logs -f zylos
 ```
 
-The container needs Docker 24 or later and either `CLAUDE_CODE_OAUTH_TOKEN` (Claude subscription) or `ANTHROPIC_API_KEY`. To use Codex, pass `OPENAI_API_KEY` or `CODEX_API_KEY` instead: when only Codex credentials are given, the container runs Codex. Set `ZYLOS_RUNTIME` (`claude` or `codex`) to choose the runtime yourself; it always wins. The `latest` image tracks the newest stable release.
+The image provides only the runtime environment (Node.js 24, PM2 and system tools). On its first start with an empty volume, the container installs the latest stable Zylos into the `zylos-home` volume; this takes about a minute, and the logs show the progress. Later starts and recreated containers restore the saved services from the volume. Credentials are optional at this point: add `-e CLAUDE_CODE_OAUTH_TOKEN` or `-e ANTHROPIC_API_KEY` before the image name to pass one from your shell, or set up authentication later with `docker exec -it zylos zylos init`.
 
 Container startup never prints the Dashboard password. After the container starts, create one in your terminal:
 
@@ -139,7 +140,7 @@ docker exec -it zylos zylos dashboard reset-password
 
 Then open `http://localhost:3470/` and sign in. You can also chat from the terminal with `docker exec -it zylos zylos shell`.
 
-Back up the `zylos-data` volume: it holds the agent's configuration, memory and workspace. The [Docker deployment guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/docker.md) covers Docker Compose, environment variables, Synology NAS and updating the container.
+Back up the `zylos-home` volume: it holds Zylos itself, credentials, settings, memory and workspace. The [Docker deployment guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/docker.md) covers Docker Compose, outbound proxies, authentication, Synology NAS and image updates.
 
 ## Windows, ChromeOS and other platforms
 
@@ -165,11 +166,17 @@ zylos upgrade --self
 
 After upgrading, run the same checks as after installing: `zylos status` shows the four core services online, and the Dashboard login page loads. The [self-upgrade and recovery guide](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md) explains backups, recovery and limits.
 
-**Docker, within 1.x.** The container's start script does not migrate databases, so recreating it works only when the target image supports the database versions already in your data volume. In that case, pull the new image and recreate the container (`docker compose pull && docker compose up -d` with Compose); the data volume is kept. If the target version's release notes say it needs a database migration, follow them instead and do not just recreate the container: services that find an older database stop with `SCHEMA_UPGRADE_REQUIRED`.
+**Docker.** Upgrade Zylos inside the running container, or ask your agent to do it:
+
+```bash
+docker exec -it zylos zylos upgrade --self
+```
+
+The installed version stays in the `zylos-home` volume when the container is recreated. Pulling a new image updates only the runtime environment (for example a Node.js security update), not Zylos. The image is published only as `latest`, and only when a stable release changes it. Docker deployments created before 1.0.1 (the 1.0.0 image's two volumes, or older) have no migration path to this image: start fresh with a new volume.
 
 ### Upgrading from 0.9.x to 1.0 [#upgrading-from-09x-to-10]
 
-These steps are for native installations. A Docker container on 0.9.x cannot be upgraded by recreating it with the 1.0 image: the container does not migrate its databases, and the 1.0 services refuse to start on the old ones. There is no verified Docker upgrade path from 0.9.x yet. Until one is documented, keep running your 0.9.x image, pinned to its version tag rather than `latest`.
+These steps are for native installations. A Docker deployment on 0.9.x has no migration path to the current image: start fresh with a new volume (see [Docker](#docker)).
 
 1. **Remove the standalone Dashboard component, if you have it.** Zylos 1.0 includes Dashboard. If `zylos list` shows `dashboard`, run `zylos uninstall dashboard --yes`; its data is kept and taken over by the Dashboard in 1.0. Until you do, the upgrade stops with `DASHBOARD_STILL_INSTALLED` before changing anything.
 2. **Check tmux.** `tmux -V` must show 3.2a or later. The upgrade does not update tmux.

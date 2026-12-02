@@ -40,7 +40,7 @@ https://<your-domain>/dashboard/
 
 Dashboard 始终需要密码登录。在默认的本机安装中，Dashboard 只监听 `127.0.0.1`。不使用 Caddy（`--no-caddy`）时没有公网路由，只能在服务器上通过本地端口访问 Dashboard。这种情况下要从自己的电脑打开，可以做端口转发，例如 `ssh -L 3470:127.0.0.1:3470 <user>@<server>`，然后访问 `http://127.0.0.1:3470/`。
 
-Docker 部署不一样：容器会让 Dashboard 监听容器内的所有网卡，而 `docker run -p 3470:3470` 和官方的 `docker-compose.yml` 都会把这个端口发布到宿主机的所有网卡上。能访问到这个端口的人都能打开登录页。请限制对这个端口的访问，例如用防火墙。
+Docker 部署不一样：使用新建的命名数据卷时，容器里的 Dashboard 会监听容器内的所有网卡，而 `docker run -p 3470:3470` 和官方的 `docker-compose.yml` 都会把这个端口发布到宿主机的所有网卡上。能访问到这个端口的人都能打开登录页。请限制对这个端口的访问，例如用防火墙。
 
 旧版本的 Web 控制台路由已经移除，由 Dashboard 取代。
 

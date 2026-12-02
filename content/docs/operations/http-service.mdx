@@ -40,7 +40,7 @@ https://<your-domain>/dashboard/
 
 Dashboard always requires its password. In the default native setup, Dashboard listens only on `127.0.0.1`. Without Caddy (`--no-caddy`) there is no public route, and Dashboard is reachable only through its local port on the server. To open it from your own computer in that case, forward the port, for example with `ssh -L 3470:127.0.0.1:3470 <user>@<server>`, then visit `http://127.0.0.1:3470/`.
 
-Docker is different: the container makes Dashboard listen on all its interfaces, and both `docker run -p 3470:3470` and the official `docker-compose.yml` publish the port on every interface of the host. Anyone who can reach that port gets the login page. Restrict access to that port, for example with a firewall.
+Docker is different: in a new named home volume, the container's Dashboard listens on all its interfaces, and both `docker run -p 3470:3470` and the official `docker-compose.yml` publish the port on every interface of the host. Anyone who can reach that port gets the login page. Restrict access to that port, for example with a firewall.
 
 ### Changing Dashboard's port
 
