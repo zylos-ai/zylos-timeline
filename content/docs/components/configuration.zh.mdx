@@ -44,6 +44,8 @@ TZ=America/New_York
 | `CLAUDE_CODE_OAUTH_TOKEN`、`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_BASE_URL` | Claude Code 的凭据及可选的自定义接口地址 |
 | `OPENAI_API_KEY`、`OPENAI_BASE_URL` | Codex 的凭据及可选的自定义接口地址 |
 | `HTTP_PROXY`、`HTTPS_PROXY` | 出站连接代理 |
+| `CLAUDE_BYPASS_PERMISSIONS` | 仅用于 Docker 镜像：容器启动脚本是否给 Claude Code 加上跳过审批的选项（默认 `true`）。不是本机会话的开关 |
+| `CODEX_BYPASS_PERMISSIONS` | Docker 镜像中作用同上，针对 Codex。本机安装时，设为 `false` 后 Zylos 不再把它的无人值守权限默认值写入 Codex 项目配置；你在该配置里自己设置的权限无论如何都会保留。不决定本机会话如何启动 |
 
 要提高 `zylos add`、`zylos upgrade` 访问 GitHub 的频率上限，请在运行这些命令的 shell 里 export 一个只读的 `GITHUB_TOKEN`（或 `GH_TOKEN`）；CLI 读取的是环境变量，不是 `~/zylos/.env`。
 

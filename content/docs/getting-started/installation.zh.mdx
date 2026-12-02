@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/zylos-ai/zylos-core/main/scripts/in
 3. 安装缺少的依赖和 `zylos` CLI。
 4. 运行 `zylos init`：询问使用哪个运行时、如何登录，安装运行时 CLI，创建包含记忆、技能和服务的 `~/zylos/` 目录，启动后台服务并拉起你的 Agent。
 
-最后，`zylos init` 会打印 **Dashboard 地址和一个新生成的 Dashboard 密码**。密码只在 init 新生成它时显示，而且只显示这一次，请立即保存。如果丢了，运行 `zylos dashboard reset-password` 重新生成。
+最后，`zylos init` 会打印 **Dashboard 地址和一个新生成的 Dashboard 密码**。密码只在 init 新生成它时显示，静默模式（`-q`）下不显示，而且只显示这一次，请立即保存。如果丢了，运行 `zylos dashboard reset-password` 重新生成。
 
 要在当前终端里直接使用 `zylos` 命令，执行安装脚本提示的 `source` 命令（例如 `source ~/.bashrc`），或者新开一个终端。
 
@@ -165,7 +165,11 @@ zylos upgrade --self
 
 升级后做和安装后同样的检查：`zylos status` 显示四个核心服务在线，Dashboard 登录页能正常打开。备份、恢复和限制等细节见 [自升级与恢复指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md)。
 
+**Docker：1.x 之内升级。** 如果容器已经在运行 1.x，拉取新镜像并重建容器即可（使用 Compose 时为 `docker compose pull && docker compose up -d`）。数据卷会保留，它已经是 1.x 的数据库结构。
+
 ### 从 0.9.x 升级到 1.0 [#upgrading-from-09x-to-10]
+
+以下步骤适用于本机安装。0.9.x 的 Docker 容器不能靠换用 1.0 镜像重建来升级：容器不会迁移数据库，1.0 的服务遇到旧数据库会拒绝启动。目前还没有经过验证的 Docker 0.9.x 升级方法。在有正式说明之前，请继续使用 0.9.x 镜像，并固定到它的版本标签，不要用 `latest`。
 
 1. **如果装了独立的 Dashboard 组件，先卸载。** Zylos 1.0 自带 Dashboard。如果 `zylos list` 里有 `dashboard`，运行 `zylos uninstall dashboard --yes`；它的数据会保留，由 1.0 自带的 Dashboard 接管。不卸载的话，升级会在改动任何东西之前停下，并报 `DASHBOARD_STILL_INSTALLED`。
 2. **检查 tmux。** `tmux -V` 必须显示 3.2a 或更高版本。升级不会更新 tmux。
@@ -181,7 +185,6 @@ zylos upgrade --self
 5. **登录 Dashboard。** 如果不知道 Dashboard 密码（包括升级过程中自动生成的密码），运行 `zylos dashboard reset-password` 获取新密码。
 6. **Fleet 里的每台机器都要升级。** 1.0 的 Dashboard 会把仍在 0.9.x 的机器显示为“版本不支持”。
 
-Docker 部署则拉取新镜像并重建容器（使用 Compose 时为 `docker compose pull && docker compose up -d`）。
 
 ## 卸载
 

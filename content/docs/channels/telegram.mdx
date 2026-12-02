@@ -42,7 +42,13 @@ You can also ask the agent in Dashboard's Origin conversation: "Add the Telegram
 1. In Telegram, find your bot by its username.
 2. Tap **Start** or send any message.
 
-**The first person to message the bot in a private chat becomes its owner.** Do this yourself, right after installation and before you add the bot to any group: a group the bot joins before it has an owner is not configured. Zylos replies, and the channel is ready.
+**Claim the bot yourself, right after installation.** Message it in a private chat, then check that you are recorded as its owner:
+
+```bash
+node ~/zylos/.claude/skills/telegram/src/admin.js show-owner
+```
+
+Only then add the bot to any group: a group the bot joins before it has an owner is not configured.
 
 Check that it worked:
 

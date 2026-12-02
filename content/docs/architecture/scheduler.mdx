@@ -18,10 +18,10 @@ The agent creates the task with the scheduler CLI and tells you what it schedule
 ## How it works
 
 1. Every 5 seconds the scheduler looks for pending tasks that are due.
-2. It hands the due task to C4 as a scheduler message. C4 decides when to deliver it: to which session, whether the runtime is healthy, whether to wait for idle, and in what order.
+2. It hands a due prompt task to C4 as a scheduler message ([script tasks](#script-tasks) run their command first). C4 decides when to deliver it: to which session, whether the runtime is healthy, whether to wait for idle, and in what order.
 3. As soon as C4 accepts the task, the run counts as delivered. A one-time task becomes `completed`; a recurring or interval task goes back to `pending` for its next run. Accepted means C4 has stored the task for delivery: the session may not have received it yet, and the work is not finished.
 
-If C4's acceptance cannot be confirmed within 180 seconds, that run is marked failed and is not sent again. A recurring task continues with its next run; a failed one-time task stays visible and can be re-enabled with a new time.
+For a prompt task, if C4's acceptance cannot be confirmed within 180 seconds, that run is marked failed and is not sent again. A recurring task continues with its next run; a failed one-time task stays visible and can be re-enabled with a new time.
 
 ## Where a task runs
 
@@ -50,7 +50,8 @@ A task can run a shell command instead of handing a prompt to the agent. This su
 
 - The command runs with `/bin/sh -c` in the Zylos directory, as the user that runs Zylos.
 - **Exit code 0 is success.** Nothing is sent to the agent, and the scheduler keeps none of the output.
-- **On failure or timeout**, the scheduler sends the agent one message with the command, the result and the last 4 KiB of its output. If the task also has a prompt, it is included as instructions. The message goes to the session the task runs in (see [Where a task runs](#where-a-task-runs)), with the task's priority.
+- **On failure or timeout**, the scheduler tries to hand one message to C4 for the agent, with the command, the result and the last 4 KiB of its output. If the task also has a prompt, it is included as instructions. The message is addressed to the session the task runs in (see [Where a task runs](#where-a-task-runs)), with the task's priority. If the handoff fails, the error is recorded in the task's history.
+- **If the scheduler stops while a script runs**, that run is recorded as failed (`INTERRUPTED`). It is not repeated and does not wake the agent.
 - A script times out after **10 minutes** by default; `--timeout` changes this.
 - While a run is still going, the same task does not start again; runs that fall due meanwhile are skipped.
 
@@ -103,7 +104,7 @@ node $CLI add "Backup data" --cron "0 2 * * *" --miss-threshold 86400
 ```bash
 node $CLI list        # Active tasks (completed one-time tasks are hidden)
 node $CLI next        # The 5 nearest pending tasks
-node $CLI running     # Deliveries waiting for C4 to accept them
+node $CLI running     # Scripts still running and prompt deliveries not yet accepted by C4
 node $CLI history     # Recent delivery history (20 rows; --limit up to 1000)
 ```
 
@@ -127,9 +128,9 @@ Task IDs can be shortened to a unique prefix. For a recurring or interval task, 
 | State | Meaning |
 |---|---|
 | `pending` | Waiting for its next run |
-| `running` | Being handed to C4; lasts only until C4 accepts it |
-| `completed` | A one-time task that was delivered |
-| `failed` | A one-time task that missed its window or whose delivery could not be confirmed |
+| `running` | A prompt task being handed to C4 (until C4 accepts it), or a script task whose command is running |
+| `completed` | A one-time prompt task that was delivered, or a one-time script task that succeeded |
+| `failed` | A one-time task that missed its window, whose prompt delivery could not be confirmed, or whose script failed, timed out or was interrupted |
 | `paused` | Skipped until resumed |
 
 ## Missed runs

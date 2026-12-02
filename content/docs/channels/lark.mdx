@@ -197,7 +197,7 @@ Steps:
 
 ![Event subscription](/docs/images/lark-events.png)
 
-Caddy forwards `/lark/webhook` to the component's local listener on port `3457`. `zylos add lark` adds this route automatically, so you never expose port 3457.
+Caddy forwards `/lark/webhook` to the component's local listener on port `3457`. `zylos add lark` adds this route automatically when Zylos manages Caddy on this machine and the route is applied successfully, so you never expose port 3457. Otherwise the install output reports the route step as skipped or failed, or, when Zylos-managed Caddy is not available, prints the route to add by hand. Check the install output.
 
 **Behind Cloudflare with Flexible SSL**, Caddy's automatic HTTPS causes a redirect loop. Either set Cloudflare's SSL mode to **Full** (recommended), or run `zylos config set protocol http`.
 

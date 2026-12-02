@@ -197,7 +197,7 @@ Webhook 模式下，Lark 通过 HTTPS 把事件推送到你的服务器，而不
 
 ![事件订阅](/docs/images/lark-events.png)
 
-Caddy 会把 `/lark/webhook` 转发到组件在本机 `3457` 端口的监听程序。`zylos add lark` 会自动添加这条路由，3457 端口无需对外开放。
+Caddy 会把 `/lark/webhook` 转发到组件在本机 `3457` 端口的监听程序。本机有 Zylos 管理的 Caddy、且路由应用成功时，`zylos add lark` 会自动添加这条路由，3457 端口无需对外开放。否则安装输出会提示路由步骤被跳过或失败；没有可用的 Zylos 管理的 Caddy 时，会打印需要手动添加的路由。请核对安装输出。
 
 **如果域名在 Cloudflare 后面且使用 Flexible SSL**，Caddy 的自动 HTTPS 会造成重定向循环。可以把 Cloudflare 的 SSL 模式改为 **Full**（推荐），或者运行 `zylos config set protocol http`。
 
