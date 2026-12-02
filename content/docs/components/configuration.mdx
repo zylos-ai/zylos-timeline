@@ -44,8 +44,7 @@ TZ=America/New_York
 | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` | Claude Code credentials and optional custom endpoint |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL` | Codex credentials and optional custom endpoint |
 | `HTTP_PROXY`, `HTTPS_PROXY` | Proxy for outbound connections |
-| `CLAUDE_BYPASS_PERMISSIONS` | Docker image only: whether the container's start script launches Claude Code with its approval-bypass option (default `true`). Not a switch for native sessions |
-| `CODEX_BYPASS_PERMISSIONS` | Docker image: the same for Codex. On native installations, `false` stops Zylos from writing its unattended permission defaults into the Codex project configuration; permission settings you set yourself in that configuration are kept either way. Not a switch for how native sessions are launched |
+| `CODEX_BYPASS_PERMISSIONS` | `false` stops Zylos from writing its unattended permission defaults into the Codex project configuration and removes the ones it wrote earlier the next time it writes that configuration (default `true`); permission settings you set yourself in that configuration are kept either way. Not a switch for how sessions are launched |
 
 To raise GitHub rate limits for `zylos add` and `zylos upgrade`, export a read-only `GITHUB_TOKEN` (or `GH_TOKEN`) in the shell that runs them; the CLI reads the environment, not `~/zylos/.env`.
 

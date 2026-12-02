@@ -122,14 +122,15 @@ zylos init
 
 ```bash
 docker run -d --name zylos \
-  -e CLAUDE_CODE_OAUTH_TOKEN=YOUR_TOKEN_HERE \
+  --init --restart unless-stopped \
   -p 3470:3470 \
-  -v zylos-data:/home/zylos/zylos \
-  -v claude-config:/home/zylos/.claude \
+  -v zylos-home:/home/zylos \
   ghcr.io/zylos-ai/zylos-core:latest
+
+docker logs -f zylos
 ```
 
-容器需要 Docker 24 及以上，并提供 `CLAUDE_CODE_OAUTH_TOKEN`（Claude 订阅）或 `ANTHROPIC_API_KEY` 之一。要用 Codex，改为提供 `OPENAI_API_KEY` 或 `CODEX_API_KEY`：只提供了 Codex 凭据时，容器会运行 Codex。设置 `ZYLOS_RUNTIME`（`claude` 或 `codex`）可以自己指定运行时，它总是优先。`latest` 镜像跟随最新稳定版。
+镜像只提供运行环境（Node.js 24、PM2 和系统工具）。数据卷为空时，容器首次启动会把最新稳定版 Zylos 安装到 `zylos-home` 数据卷里，大约需要一分钟，进度可在日志中查看。之后的启动和重建的容器都会从数据卷恢复已保存的服务。此时凭据是可选的：在镜像名前加上 `-e CLAUDE_CODE_OAUTH_TOKEN` 或 `-e ANTHROPIC_API_KEY`，从你的 shell 传入其中一个；也可以之后用 `docker exec -it zylos zylos init` 配置认证。
 
 容器启动时不会打印 Dashboard 密码。容器启动后，在你的终端里生成一个：
 
@@ -139,7 +140,7 @@ docker exec -it zylos zylos dashboard reset-password
 
 然后打开 `http://localhost:3470/` 登录。也可以用 `docker exec -it zylos zylos shell` 在终端里对话。
 
-请备份 `zylos-data` 数据卷：Agent 的配置、记忆和工作区都在里面。Docker Compose、环境变量、群晖 NAS 和容器更新的说明见 [Docker 部署指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/docker.md)。
+请备份 `zylos-home` 数据卷：Zylos 本身、凭据、设置、记忆和工作区都在里面。Docker Compose、出站代理、认证、群晖 NAS 和镜像更新的说明见 [Docker 部署指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/docker.md)。
 
 ## Windows、ChromeOS 等其他平台
 
@@ -165,11 +166,17 @@ zylos upgrade --self
 
 升级后做和安装后同样的检查：`zylos status` 显示四个核心服务在线，Dashboard 登录页能正常打开。备份、恢复和限制等细节见 [自升级与恢复指南](https://github.com/zylos-ai/zylos-core/blob/main/docs/self-upgrade-recovery.md)。
 
-**Docker：1.x 之内升级。** 容器的启动脚本不会迁移数据库，所以只有当目标镜像支持数据卷里现有的数据库版本时，才能直接重建：拉取新镜像并重建容器（使用 Compose 时为 `docker compose pull && docker compose up -d`），数据卷会保留。如果目标版本的发布说明写明需要迁移数据库，请按发布说明操作，不要直接重建：服务遇到旧版本数据库会停下并报 `SCHEMA_UPGRADE_REQUIRED`。
+**Docker。** 在运行中的容器里升级 Zylos，也可以让你的 Agent 来升级：
+
+```bash
+docker exec -it zylos zylos upgrade --self
+```
+
+重建容器时，已安装的版本保留在 `zylos-home` 数据卷里。新镜像只带来运行环境的更新（例如 Node.js 安全更新），不会带来新版 Zylos。要使用新镜像，先拉取，再用相同的设置和同一个 `zylos-home` 数据卷重建容器；使用 Compose 时，先运行 `docker compose pull`，再运行 `docker compose up -d`。镜像只发布 `latest` 标签：只有当最高的稳定版相比上一个稳定版改动了 Dockerfile、容器启动脚本或安装脚本时，才会发布新镜像。1.0.1 之前创建的 Docker 部署（1.0.0 镜像的双数据卷布局或更早）无法迁移到这个镜像，请用新的数据卷重新开始。
 
 ### 从 0.9.x 升级到 1.0 [#upgrading-from-09x-to-10]
 
-以下步骤适用于本机安装。0.9.x 的 Docker 容器不能靠换用 1.0 镜像重建来升级：容器不会迁移数据库，1.0 的服务遇到旧数据库会拒绝启动。目前还没有经过验证的 Docker 0.9.x 升级方法。在有正式说明之前，请继续使用 0.9.x 镜像，并固定到它的版本标签，不要用 `latest`。
+以下步骤适用于本机安装。0.9.x 的 Docker 部署无法迁移到当前镜像，请用新的数据卷重新开始（见 [Docker](#docker)）。
 
 1. **如果装了独立的 Dashboard 组件，先卸载。** Zylos 1.0 自带 Dashboard。如果 `zylos list` 里有 `dashboard`，运行 `zylos uninstall dashboard --yes`；它的数据会保留，由 1.0 自带的 Dashboard 接管。不卸载的话，升级会在改动任何东西之前停下，并报 `DASHBOARD_STILL_INSTALLED`。
 2. **检查 tmux。** `tmux -V` 必须显示 3.2a 或更高版本。升级不会更新 tmux。
