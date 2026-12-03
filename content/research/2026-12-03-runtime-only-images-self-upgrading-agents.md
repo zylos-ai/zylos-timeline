@@ -23,7 +23,7 @@ What the evidence shows:
 - **Rarely republished images drift from security fixes.** Node 24.x entered Maintenance LTS on 2026-10-20, and the Node project pre-announced a security release for 2026-12-09 covering 26.x, 24.x and 22.x. Under "republish only when the Docker files change," that release would not reach users automatically. This is the main structural weakness of the chosen policy (section 5.11).
 - **For AI agents the trade is sharper.** Both agent projects I read chose image-owned, read-only application code and put memory, skills and config on the data volume. A runtime-only design makes the application tree writable and persistent, which is a trust-boundary change (section 6).
 
-Recommendations in one paragraph: keep a state record on the volume, separate from control files, that holds the install or upgrade phase and the runtime the app was built for; have the entrypoint check, in a fixed order, volume ownership, phase, runtime compatibility, native-module compatibility and the actual schema of every database, run at most a bounded series of steps, and start services only when every check passes; run first installs and upgrades as journaled transactions with a recovery point taken while all writers are stopped; persist failures as a maintenance state that holds the container up and unhealthy instead of exiting into a restart loop; put the entrypoint and the in-container upgrade command under one lock, and hold a second lock for volume ownership for the container's lifetime; refuse volumes that hold data but no state record; and give the release process a rule for Node security releases.
+Recommendations in one paragraph: ship a small platform bootstrap in the image that never loads the app tree; keep a state record on the volume, separate from control files; have the boot gate validate that record, then check phase, runtime, native modules and the actual schema of every database before it starts anything; run first installs, rebuilds and upgrades as journaled transactions with a durable recovery point taken while all writers are stopped; persist failures as a maintenance state that keeps the container up instead of exiting into a restart loop; run `pm2-runtime` with `--no-auto-exit`; hold one lock for volume ownership and another for state transitions; refuse volumes that hold data but no state record; and give the release process a rule for Node security releases.
 
 Evidence labels: **Verified** means read in the cited source. **Tested** means I ran it locally; the transcripts are summarized where used. **Inference** is my reasoning from those sources. **Unverified** means I could not confirm it; I flag it or leave it out.
 
@@ -31,7 +31,7 @@ Evidence labels: **Verified** means read in the cited source. **Tested** means I
 
 The context is a small self-hosted agent platform: a Node.js CLI, PM2-managed services, SQLite databases, and a per-user home directory with configuration, memory and component installs, plus its own `upgrade` command and component installer. The team's decision, taken as given: image is runtime only (Node 24.x pinned); the whole home directory is one volume; the app installs on first start; upgrades run inside the container; the image is republished as `latest` only when the Docker files change at a release; older image-based instances are not migrated.
 
-Sources were fetched as raw files or pages on 2026-12-03 and quotations were checked word for word against the fetched text. Community images of other projects are labeled as third-party. Docker behavior described as tested was run on a local Docker Engine 29.2.1 with throwaway containers; the shell and Node samples in section 5 were run against temporary directories, including the failure paths listed with them. Dates are as of 2026-12-03.
+Sources were fetched as raw files or pages on 2026-12-03 and quotations were checked word for word against the fetched text. Community images of other projects are labeled as third-party. Docker and PM2 behavior described as tested was run on a local Docker Engine 29.2.1 with throwaway containers; the samples in section 5 were run against temporary directories, including their failure paths. Dates are as of 2026-12-03.
 
 ## 2. The Two Models, Precisely
 
@@ -154,7 +154,7 @@ For each failure mode I note how the baked model, the runtime-only model, and th
 
 In the baked model, running an older image over newer data is the classic downgrade accident. Nextcloud's entrypoint blocks the code-level version of it, and its admin manual says downgrading "is not supported and risks corrupting your data" ([entrypoint](https://raw.githubusercontent.com/nextcloud/docker/master/docker-entrypoint.sh), [admin manual](https://docs.nextcloud.com/server/latest/admin_manual/maintenance/update.html)). The OpenClaw Docker documentation states the rollback rule: "a rollback must restore the matching state as well as the old image" ([OpenClaw Docker docs](https://docs.openclaw.ai/install/docker)).
 
-In the runtime-only model, pulling an older *image* does not downgrade the app, because the app lives in the volume. That is mostly a feature. The remaining risk is a runtime the installed app does not support, such as an older Node major (section 4.5). Rolling back the *app* is a separate operation that needs its own backup and restore, which the platform's upgrade command has to own. *Inference:* a runtime-only design makes "undo an upgrade" a platform feature rather than something the container ecosystem gives you for free with image tags.
+In the runtime-only model, pulling an older *image* does not downgrade the app, because the app lives in the volume. The remaining risk is a runtime the installed app does not support, such as an older Node major (section 4.5). *Inference:* rolling back the *app* needs its own backup and restore, so "undo an upgrade" becomes a platform feature rather than something image tags give you for free.
 
 ### 4.3 First-start install failures
 
@@ -174,10 +174,10 @@ What the sources let me say:
 Three mechanisms can turn a failed upgrade into a loop:
 
 1. **Docker restart policy.** The values are `no`, `on-failure[:max-retries]`, `always` and `unless-stopped`. The page says: "A restart policy only takes effect after a container starts successfully. In this case, starting successfully means that the container is up for at least 10 seconds and Docker has started monitoring it. This prevents a container which doesn't start at all from going into a restart loop." ([restart policies](https://docs.docker.com/engine/containers/start-containers-automatically/)). That sentence does not mean a fast exit escapes the policy. In Moby's restart manager (v26.1.2), a run of 10 seconds or more resets the restart back-off; a shorter run doubles it, and the policy still decides whether to restart ([restartmanager.go](https://github.com/moby/moby/blob/v26.1.2/restartmanager/restartmanager.go)). *Tested* on Docker Engine 29.2.1: an entrypoint that exits 78 at once was restarted 8 times in about 15 seconds under `on-failure`, with growing gaps; under `on-failure:2` it stopped after 2 restarts; under `unless-stopped` a container that exits 0 at once was also restarted. No exit code stops `always` or `unless-stopped`.
-2. **PM2 inside the container.** PM2 restarts crashed children by design, so while it keeps restarting them the container stays up and Docker sees it running. That is not the only outcome: `pm2-runtime` exits (code 2) when no application has been online for a few consecutive checks, unless it is started with `--no-auto-exit` ([Runtime4Docker.js](https://github.com/Unitech/pm2/blob/master/lib/binaries/Runtime4Docker.js)). Once PM2 gives up on a crashing app, the container exits and the Docker restart policy runs the entrypoint again (inference from the code).
+2. **PM2 inside the container.** PM2 restarts crashed children by design, so while it keeps restarting them the container stays up and Docker sees it running. By default `pm2-runtime` also exits (code 2) once no application has been online for a few consecutive checks, which hands the container to the restart policy; `--no-auto-exit` turns that off (section 5.8, tested).
 3. **Automatic migration on start.** OpenClaw's entrypoint migrates state in place. Before advancing database schemas it saves verified copies as `<database>.pre-startup-migration-<id>.bak`, or `.scoped.bak` archives for fully declared table migrations, which must be restored with `openclaw database restore-migration-backup` rather than by replacing the database file. Retries with the same candidate build, database files and target schemas reuse the first completed backup group. "Startup exits with code 78 when required state cannot be migrated safely," the page says, and it adds: "With a restart policy, Docker, Podman, or Kubernetes may show the Gateway container restarting." The documented recovery is to run the same image once with `openclaw doctor --fix` on the same mounts, then restart the Gateway ([OpenClaw docs](https://docs.openclaw.ai/install/docker)). Hermes writes timestamped backups of `config.yaml` and `.env` before a configuration migration and documents `HERMES_SKIP_CONFIG_MIGRATION=1` "only if you need to inspect or migrate the persisted config manually before letting the new image rewrite it" ([Hermes docs](https://hermes-agent.nousresearch.com/docs/user-guide/docker)); it is a switch for manual inspection, not a way to run services on unmigrated config.
 
-The team's incident fits this pattern. The common ideas in the sources are back up before migrating, stop rather than continue on a failed migration, and give the operator a repair command. Combined with point 1, an exit code alone does not stop the loop; the stop has to be recorded somewhere the next start reads first (section 5.7).
+The team's incident fits this pattern. The sources agree on backing up before migrating, stopping on a failed migration and giving the operator a repair command; point 1 adds that the stop has to be recorded where the next start reads it first (section 5.7).
 
 On SQLite, the backup page describes the older method of copying the database file under a shared lock and notes: "If a power failure or operating system failure occurs while copying the database file the backup database may be corrupted following system recovery." The online backup API produces "a bit-wise identical copy of the source database as it was when the copying commenced"; `VACUUM INTO` is another option ([SQLite backup](https://www.sqlite.org/backup.html)). Each of these gives a consistent copy of one database. A platform with several databases plus configuration files gets one consistent recovery point only if nothing writes to any of them while the copies are taken (section 5.6).
 
@@ -193,8 +193,8 @@ For a runtime-only image (inference unless cited):
 
 - The module ABI answers only the Node layer. A compiled addon also depends on platform, CPU architecture, the libc it was linked against and any system libraries it loads, all of which come from the image. A matching `process.versions.modules` is necessary, not sufficient.
 - Minor and patch Node updates on the same base OS are the safe case. A Node major change, a different architecture, a switch between glibc and musl, or a new Debian release can each break installed addons, Node-API ones included if they link system libraries.
-- The simple rule is to record all of these at install time and, on any difference, rebuild every native module before services start (section 5.9), rather than trying to classify which addons are affected. Whether the platform's SQLite binding compiles native code is unverified.
-- Debian release matters. Official tags `node:24` and `node:24-slim` resolved to Bookworm when I read the page, while `node:26` and `latest` resolved to Trixie, and the page advises explicit Debian-suite tags to "minimize breakage when there are new releases of Debian" ([Docker Hub: node](https://hub.docker.com/_/node)). A move from Node 24 to 26 on unsuffixed tags would therefore change the Debian release at the same time.
+- The simple rule is to rebuild native modules whenever the image changes (section 5.9), rather than trying to classify which addons are affected. Whether the platform's SQLite binding compiles native code is unverified.
+- Debian release matters. Official tags `node:24` and `node:24-slim` resolved to Bookworm when I read the page, while `node:26` and `latest` resolved to Trixie, and the page advises explicit Debian-suite tags to "minimize breakage when there are new releases of Debian" ([Docker Hub: node](https://hub.docker.com/_/node)). Moving from Node 24 to 26 on unsuffixed tags would change the Debian release too.
 
 ### 4.6 Reproducibility and supply chain
 
@@ -233,47 +233,46 @@ For a runtime-only image, `latest`-only is less dangerous than for a baked app, 
 
 ## 5. Design Guidance for the Runtime-Only Model
 
-Everything in this section is my synthesis of the sources above and standard container practice. Where a statement rests on a specific source, it is cited; otherwise it is inference. The two code samples are illustrative skeletons; I ran both against temporary directories with a test stub standing in for the app's own commands, including the failure paths listed after each sample.
+Everything in this section is my synthesis of the sources above and standard container practice. Where a statement rests on a specific source, it is cited; otherwise it is inference. The two code samples are illustrative skeletons; I ran both against temporary directories with a test stub standing in for the bootstrap, including the failure paths listed in 5.3.
 
-### 5.1 What the image should still pin
+### 5.1 What the image should carry
 
-- **Node.js to a major.** The ABI rule makes the major the compatibility boundary for Node itself. Pin it and let minors and patches move on rebuild. If using an official tag, `node:24` resolved to Bookworm in the page I read; use an explicit Debian-suite tag if the OS release matters ([Docker Hub: node](https://hub.docker.com/_/node)).
-- **The Debian or Alpine release.** Native binaries link against the libc and system libraries of the image. The Node image page notes that Alpine uses musl, so "software will often run into issues depending on the depth of their libc requirements"; Node-RED documents the same for native modules ([Node-RED docs](https://nodered.org/docs/getting-started/docker)).
-- **Tools the installer and app need:** git, build tools if any package compiles, `sqlite3` if the platform shells out to it, CA certificates, `tini`, and `flock` (util-linux, present in the Debian-based `node:22-slim` image I tested). Twelve-factor's view is that tools should not be implicitly present ([Dependencies](https://12factor.net/dependencies)).
+- **Node.js pinned to a major.** The ABI rule makes the major the compatibility boundary for Node itself. Pin it and let minors and patches move on rebuild. If using an official tag, `node:24` resolved to Bookworm in the page I read; use an explicit Debian-suite tag if the OS release matters ([Docker Hub: node](https://hub.docker.com/_/node)).
+- **A stated Debian or Alpine release.** Native binaries link against the libc and system libraries of the image. The Node image page notes that Alpine uses musl, so "software will often run into issues depending on the depth of their libc requirements"; Node-RED documents the same for native modules ([Node-RED docs](https://nodered.org/docs/getting-started/docker)).
+- **The platform bootstrap.** A small, versioned program shipped in the image, not in the volume: the entrypoint script plus a `platform` command that owns the locks, the state record, schema reading, first install, native rebuilds, migrations and recovery. It reads the release manifest as data and never loads the app tree, so it works on an empty volume and on an app that is broken or was built for another runtime. The app supplies its migrations and health command; the bootstrap decides when they may run. This is the part of the runtime-only image that is not "just runtime."
+- **Tools the bootstrap and app need:** git, build tools if any package compiles, CA certificates, `tini`, `flock` (util-linux, present in the Debian-based `node:22-slim` image I tested) and the `semver` package for the bootstrap. Twelve-factor's view is that tools should not be implicitly present ([Dependencies](https://12factor.net/dependencies)).
 - **A non-root user with a fixed UID.** The Node images "provide the `node` user with uid 1000" ([best practices](https://github.com/nodejs/docker-node/blob/main/docs/BestPractices.md)); decide the UID once and document it.
+- **A build identity**, written into the image at build time (for example a random ID in a file), because the registry digest is not visible inside the container. The bootstrap uses it to detect a new image (5.9).
 - **Not the app version.** Pinning one "just in case" recreates the skew problem.
-
-The image should also carry a small machine-readable identity (generation, Node major, base OS) that the entrypoint prints and records (inference).
 
 ### 5.2 State on the volume
 
 Keep two kinds of files apart (inference):
 
 - **Control files** in one directory, say `.platform/`: the two lock files and the state record. The entrypoint creates this directory before it looks at anything else, so a volume that contains only `.platform/` still counts as empty.
-- **Everything else**: the app tree, databases, memory, configuration, caches, backups.
+- **Everything else**: release directories, databases, memory, configuration, caches, backups.
 
 The state record is one small JSON file, written atomically (temporary file, `fsync`, rename, `fsync` of the directory). It holds:
 
 - **`phase`**: `installing`, `ready`, `upgrading` or `maintenance`. Only `ready` lets services start.
-- **`install_id` and `owned`** (while installing): an identifier for this install attempt and the paths it is allowed to create, written before it creates any of them (section 5.5).
-- **`app`**: the installed release's manifest, copied at install or upgrade: `app_version`, the Node majors it supports, and for each database the oldest schema it can migrate from and the schema it expects.
-- **`native`**: the runtime the native modules were built against: `process.versions.modules`, platform, architecture, libc and version, base OS release.
-- **`upgrade`** (while upgrading): from and candidate versions, the current step, the backup identifier.
+- **`owned`** (while installing): the paths this install attempt may create, written before it creates any of them (5.5).
+- **`app`**: the active release directory and its manifest: version, supported Node majors, and for each database the oldest schema it can migrate from and the schema it expects. Services run from the directory named here, so switching releases is a state write, not a separate symlink.
+- **`native`**: the build identity of the image the release's native modules were built under, plus Node version, module ABI, platform, architecture and libc, which are diagnostics.
+- **`upgrade`** (while upgrading): origin (online command or boot), from and candidate versions, the current step, the backup identifier.
 - **`reason`** (in maintenance): what failed and which command resolves it.
-- **`lockfile_hash`, `image` and `last_upgrade_result`**: diagnostics for support. They are not integrity checks (section 5.15).
 
-What the record deliberately does not hold is the current schema of each database. That is read from the databases themselves at every start (for example `PRAGMA user_version` or the migrations table), because a migration can advance a database before the record is updated, and a restored backup can move it back.
+What the record deliberately does not hold is the current schema of each database. That is read from the databases themselves at every start (for example `PRAGMA user_version`), because a migration can advance a database before the record is updated, and a restored backup can move it back.
 
 Precedent for tying an in-volume artifact to the runtime: pingtxt writes the image's version next to the self-updated binary on the `/data` volume and runs that binary only "if that update was installed on this same image." In the merged code, when the image version differs or the updated binary fails to run, it deletes the updated binary and the version file and starts the image's own binary ([pingtxt PR 44](https://github.com/federico-it/pingtxt/pull/44)). That design treats the image as the authority and the volume's update as a cache. The team's design is the reverse: the volume is the authority for the app, so a runtime mismatch leads to a rebuild or a refusal instead of a discard.
 
 ### 5.3 The entrypoint: a fixed order of checks
 
-The entrypoint should be a short script that can be killed at any line and re-run. The decisions live in the app's own init command, which the script calls; the script itself only provides the locks, a bounded loop and the three outcomes (start, retry, hold).
+The entrypoint is a short script that can be killed at any line and re-run. It provides the locks, the entry modes, a bounded loop and three outcomes (start, hold, stop); the decisions are made by the bootstrap's `platform next-action`, and each step by `platform run`, which already runs under the entrypoint's `state.lock` and does not take it again.
 
 ```sh
 #!/bin/sh
-# Illustrative skeleton; the checks and steps live in the app's own
-# platform-init command (see decide.js for the order of checks).
+# Illustrative skeleton. "platform" is the bootstrap shipped in the image
+# (section 5.1); it never loads the app tree.
 set -eu
 H=${PLATFORM_HOME:-/home/app}     # the one volume
 C="$H/.platform"                  # control files, never counted as user data
@@ -285,92 +284,109 @@ mkdir -p "$C"
 exec 8>"$C/owner.lock"
 flock -n 8 || { echo "volume is in use by another container" >&2; exit 75; }
 
-# State transitions take the same lock as the in-container upgrade command.
-# The subshell scopes fd 9, so the lock is released before exec. set -e does
-# not apply inside "( ... ) || rc=$?", hence the explicit exits.
+# Offline commands (docker run ... upgrade): same owner lock, no boot gate;
+# each takes state.lock itself.
+case "${1-}" in upgrade|repair|resume|rollback) exec platform "$@" ;; esac
+
+# Boot gate. The subshell scopes fd 9, so state.lock is released before
+# exec. set -e does not apply inside "( ... ) || rc=$?": every exit is explicit.
 rc=0
 (
-  flock 9
+  flock 9 || exit 4               # no lock: touch nothing, start nothing
   for pass in 1 2 3 4 5; do
-    action=$(platform-init next-action) || exit 3
+    action=$(platform next-action) || exit 3
     case "$action" in
       start)       exit 0 ;;
       maintenance) exit 3 ;;      # refusal: recomputed on every start
-      *) platform-init run "$action" || exit $? ;;
-    esac                          # 1 = retryable, 2 = failed and persisted
+      *) platform run "$action" || exit $? ;;
+    esac                          # 1 = retryable, 5 = failed and persisted
   done
   exit 3
 ) 9>"$C/state.lock" || rc=$?
 
 case "$rc" in
-  0) exec "$@" ;;                 # e.g. pm2-runtime ecosystem.config.js
-  1) echo "first install incomplete; a restart retries it" >&2; exit 1 ;;
-  *) exec platform-init hold ;;   # stay up and unhealthy; never migrate again
+  0)   exec "$@" ;;               # pm2-runtime --no-auto-exit ecosystem.config.js
+  3|5) exec platform hold ;;      # stay up and unhealthy; never migrate again
+  *)   echo "boot gate stopped (code $rc); nothing started" >&2; exit "$rc" ;;
 esac
 ```
 
-`next-action` reads the state record, the runtime and the actual schemas and returns the one step that must happen next. The order of the checks is the substance:
+Three entry modes share the same two locks:
+
+- **Normal boot** runs the gate: checks, at most five steps, then services start only on a `start` answer.
+- **Offline commands** (`docker run --rm -v <volume>:/home/app <image> upgrade`, or `repair`, `resume`, `rollback`) take `owner.lock` like any start, skip the gate and run the bootstrap command, which takes `state.lock` itself. A volume the gate refuses can therefore still be repaired or upgraded.
+- **Online commands** (`docker exec <container> platform upgrade` and the others) run inside the owning container and take `state.lock` (5.4).
+
+`next-action` reads the state record, the runtime and the actual schemas and returns the one step that must happen next:
 
 ```js
-// decide.js: which step must run before services may start (illustrative).
-// state:   parsed .platform/state.json, or null if the file is absent
-// rt:      the runtime this container provides (see runtimeOf below)
-// actual:  { userData: bool, schema: { dbName: number|null } } read from
-//          the volume and from the databases themselves, never from state
+// decide.js, part of the image's bootstrap: which step must run before
+// services may start (illustrative). It never loads the app tree.
+// state:  parsed .platform/state.json, or null if the file is absent
+// rt:     runtimeOf(buildId) for the running image
+// actual: { userData: bool, schema: { db: number|null } } with one entry
+//         per database file found on the volume (null = unreadable)
+const semver = require('semver');
+const own = (o, k) => o !== null && typeof o === 'object' && Object.hasOwn(o, k);
+const int = Number.isSafeInteger;
+
+function validApp(app) {
+  if (!own(app, 'nodeMajors') || !own(app, 'schema')) return false;
+  const { nodeMajors: n, schema: s } = app;
+  return Array.isArray(n) && n.length > 0 && n.every(int) &&
+    s !== null && typeof s === 'object' && !Array.isArray(s) &&
+    Object.values(s).every((r) => own(r, 'oldest') && own(r, 'current') &&
+      int(r.oldest) && int(r.current) && r.oldest >= 0 && r.oldest <= r.current);
+}
+
 function nextAction(state, rt, actual) {
   if (state === null)
     return actual.userData ? ['maintenance', 'data without platform state']
                            : ['install'];
-  if (state.phase === 'maintenance') return ['maintenance', state.reason];
+  if (state.phase === 'maintenance') return ['maintenance', String(state.reason)];
   if (state.phase === 'installing') return ['discard-and-install'];
   if (state.phase === 'upgrading') return ['recover'];
-  const app = state.app; // copied from the installed release's manifest
-  if (state.phase !== 'ready' || !app || !app.schema || !app.nodeMajors)
+  if (state.phase !== 'ready' || !validApp(state.app) || !own(state.native, 'build'))
     return ['maintenance', 'unreadable platform state'];
+  if (typeof rt.build !== 'string' || rt.build === '')
+    return ['maintenance', 'image has no build identity'];
+  const app = state.app;
   if (!app.nodeMajors.includes(rt.nodeMajor))
-    return ['maintenance', `image Node ${rt.nodeMajor} not in ${app.nodeMajors}`];
-  if (JSON.stringify(state.native) !== JSON.stringify(rt.native))
-    return ['rebuild'];
-  for (const [db, range] of Object.entries(app.schema)) {
-    const v = actual.schema[db];
-    if (!Number.isInteger(v)) return ['maintenance', `${db}: schema unreadable`];
-    if (v > range.current) return ['maintenance', `${db}: schema ${v} is newer than this app`];
-    if (v < range.oldest) return ['maintenance', `${db}: schema ${v} is too old to migrate`];
-    if (v < range.current) return ['migrate'];
+    return ['maintenance', `image Node ${rt.nodeMajor} is not supported`];
+  if (state.native.build !== rt.build) return ['rebuild'];
+  // Every database in the manifest or on disk; one missing on disk counts as
+  // schema 0 (the release creates it). Decide only after checking them all.
+  let behind = false;
+  const dbs = new Set([...Object.keys(app.schema), ...Object.keys(actual.schema)]);
+  for (const db of dbs) {
+    if (!own(app.schema, db)) return ['maintenance', `${db}: unknown database`];
+    const r = app.schema[db], v = own(actual.schema, db) ? actual.schema[db] : 0;
+    if (!int(v)) return ['maintenance', `${db}: schema unreadable`];
+    if (v > r.current) return ['maintenance', `${db}: schema ${v} is too new`];
+    if (v < r.oldest) return ['maintenance', `${db}: schema ${v} is too old`];
+    if (v < r.current) behind = true;
   }
-  return ['start'];
+  return [behind ? 'migrate' : 'start'];
 }
 
-function runtimeOf() {
-  const h = process.report.getReport().header;
-  const os = require('node:fs').readFileSync('/etc/os-release', 'utf8')
-    .match(/^VERSION_ID="?([^"\n]*)/m);
-  return {
-    nodeMajor: Number(process.versions.node.split('.')[0]),
-    native: { modules: process.versions.modules, platform: process.platform,
-              arch: process.arch, glibc: h.glibcVersionRuntime || 'none',
-              os: os ? os[1] : 'unknown' },  // linked system libraries
-  };
+// build: an identity written into the image when it is built (the registry
+// digest is not visible inside the container). Any change triggers a rebuild;
+// the other fields are diagnostics. Node does not report the musl version.
+function runtimeOf(build) {
+  const glibc = process.report.getReport().header.glibcVersionRuntime;
+  return { build, nodeMajor: Number(process.versions.node.split('.')[0]),
+    node: process.versions.node, modules: process.versions.modules,
+    platform: process.platform, arch: process.arch,
+    libc: glibc ? `glibc ${glibc}` : 'not glibc' };
 }
 
-// SemVer precedence, including prereleases: 1.2.0-rc.1 < 1.2.0.
+// Upgrade order. Contract: canonical SemVer without build metadata; numeric
+// parts of 16+ digits are refused because semver compares them as JS numbers.
 function compareVersions(a, b) {
-  const parse = (v) => { const [core, pre] = v.split('+')[0].split(/-(.*)/s);
-    return [core.split('.').map(Number), pre ? pre.split('.') : []]; };
-  const [ca, pa] = parse(a), [cb, pb] = parse(b);
-  for (let i = 0; i < 3; i++) if (ca[i] !== cb[i]) return ca[i] < cb[i] ? -1 : 1;
-  if (!pa.length || !pb.length) return Math.sign(pb.length - pa.length);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const x = pa[i], y = pb[i];
-    if (x === undefined) return -1;
-    if (y === undefined) return 1;
-    const nx = /^\d+$/.test(x), ny = /^\d+$/.test(y);
-    if (x === y) continue;
-    if (nx && ny) return Number(x) < Number(y) ? -1 : 1;
-    if (nx !== ny) return nx ? -1 : 1;
-    return x < y ? -1 : 1;
-  }
-  return 0;
+  for (const v of [a, b])
+    if (typeof v !== 'string' || semver.valid(v) !== v || /\d{16}/.test(v))
+      throw new Error(`invalid version ${JSON.stringify(v)}`);
+  return semver.compare(a, b);
 }
 
 module.exports = { nextAction, runtimeOf, compareVersions };
@@ -378,107 +394,100 @@ module.exports = { nextAction, runtimeOf, compareVersions };
 
 The rules this encodes:
 
-- **Volume ownership first, then phase, then runtime, then native modules, then schema.** Native modules are rebuilt before any migration, because the migration code itself may load them (a SQLite binding, for instance).
-- **Runtime compatibility** is a property of the installed release: its manifest lists the Node majors it supports. An image outside that list is refused, not "fixed," because the fix is a different image or an app upgrade.
-- **App version comparison** uses SemVer precedence, prereleases included, and belongs to the upgrade command: a candidate must compare greater than the installed version; equal means nothing to do; lower is refused, because going back is the rollback command's job (section 5.6). `compareVersions` passes the precedence chain from the SemVer 2.0.0 specification (`1.0.0-alpha < 1.0.0-alpha.1 < … < 1.0.0-rc.1 < 1.0.0`) ([SemVer](https://semver.org/spec/v2.0.0.html)).
-- **Schema** is checked per database against the installed release's range: newer than expected or older than migratable is a refusal; within range but behind is a migration; unreadable is a refusal.
-- **Missing or corrupt version data** is a refusal: no state record with user data present, an unparsable record, a record without the release manifest, or an unreadable schema.
-- **One step at a time, then re-check.** Each step commits its own state, and the loop asks again from the top, so a start that finds both a runtime change and a pending migration runs `rebuild`, then `migrate`, then starts. The loop is bounded; services start only on a `start` answer.
-- **Refusals and failures are different.** A refusal touches nothing and is recomputed on every start, so pulling the right image or restoring the right backup clears it. A failed step that changed data persists `phase=maintenance`, so a restart never repeats it (section 5.7).
-- **Retryable means harmless.** Only steps that have not touched user data (a first install, a native rebuild) return the retry code; the container then exits and the restart policy tries again.
+- **Validate, then decide.** A record whose manifest is not the expected shape (non-empty integer `nodeMajors`, integer `oldest` ≤ `current` per database) is a refusal, as is a missing record next to user data, an unparsable record, an image without a build identity, an unreadable schema, or a database on disk that the manifest does not list.
+- **Order: phase, runtime, native modules, schema.** Native modules are rebuilt before any migration, because the migration code may load them (a SQLite binding, for instance). An image whose Node major the release does not list is refused, not "fixed," because the fix is a different image or an app upgrade.
+- **All databases, then one answer.** Every database is checked before anything is returned except a refusal: any database too new, too old or unreadable refuses the whole start, whatever order the databases are listed in; `migrate` is returned only when all are in range and at least one is behind.
+- **One step at a time, then re-check.** Each step commits its own state and the loop asks again from the top, so a start that finds both a new image and a pending migration runs `rebuild`, then `migrate`, then starts.
+- **Lock failure stops everything.** If `flock` on `state.lock` fails, or the lock file cannot be opened, the gate exits without calling the bootstrap and without starting services.
+- **Refusals and failures are different.** A refusal touches nothing and is recomputed on every start, so pulling the right image or restoring the right backup clears it. A failed step that changed data persists `phase=maintenance` (code 5), so a restart never repeats it (5.7). Only steps that touched no user data (first install, native rebuild) return the retry code 1.
+- **Versions** are compared by the upgrade command with npm's `semver` package, behind an explicit input contract: canonical SemVer strings without build metadata, and no numeric part of 16 or more digits, because `semver` compares numeric identifiers as JavaScript numbers (it reported `1.0.0-9007199254740992` and `1.0.0-9007199254740993` as equal). Anything else is refused. A candidate must compare greater than the installed version; equal means nothing to do; lower is the rollback command's job.
 
-Tested against a temporary volume, with the script run by `dash` and a stub `platform-init` that creates real SQLite files and records schemas with `PRAGMA user_version`:
+Tested with both samples byte-identical to the text above, the script run by `dash`, and a stub bootstrap that creates real SQLite files. Every new case was also run against the previous revision of the samples as a negative control:
 
-- With the service running after `exec`, a second process could take `state.lock` at once, and `owner.lock` stayed held; a second entrypoint on the same directory exited 75. The earlier version of this sample, which took the lock with `exec 9>…; flock 9` and then `exec "$@"`, kept the lock held by the service, so an in-place upgrade taking the same lock would have blocked.
-- A crash in the middle of the first install left `phase=installing`; the next start discarded the paths recorded as owned and installed again. A registry failure returned the retry code and the next start completed.
-- A volume with data but no state record, and a corrupt state record, both held in maintenance without starting the service. A volume holding only `.platform/` lock files installed normally.
-- A record saying schema 5 with the database already at 6 held in maintenance.
-- A record built for module ABI 127 with a database one schema behind ran `rebuild`, then `migrate`, then started.
-- A crash after the first of two databases was migrated left `phase=upgrading`; the next start restored both databases from the recovery point and persisted maintenance; the start after that did not attempt the migration again.
+- `nextAction`: 28 cases, including all 36 orderings of three databases where one is behind and one is too new, manifests with `{}` ranges, string or fractional numbers and `oldest` > `current`, unknown or `__proto__` databases, schemas of 2^53, and two image builds with identical Node, libc and OS fields. The new sample passes all; the previous one failed 12 of the 26 that apply to it, for example returning `migrate` for `{first: 1, second: 3}` and `start` for a `{}` range. The version comparison refuses `garbage`, `v1.2.3`, `1.2` and the 2^53 prerelease pair, and passes the SemVer 2.0.0 precedence chain ([SemVer](https://semver.org/spec/v2.0.0.html)); the previous hand-written comparator ranked `garbage` above `1.0.0` and each 2^53 prerelease above the other.
+- With `flock` failing on fd 9 only, the new script exited 4 without calling the bootstrap; the previous one called `next-action` and started the service. An offline `upgrade` on a volume in maintenance reached the upgrade command; the previous script held in maintenance.
+- Lock scope, first-start crash and retry, old volume, control-files-only volume, schema newer than the release, new image plus pending migration, crash in the middle of a boot migration, crash during the restore itself, and a corrupt record all behaved as described in 5.4–5.7.
 
 ### 5.4 Locks and volume ownership
 
 Two locks, two purposes (inference, with the behavior tested as described):
 
-- **`owner.lock`: one container per volume.** The entrypoint opens it on a file descriptor that stays open in whatever it `exec`s, and takes it with `flock -n`. A second container on the same volume fails to get it and exits. *Tested:* with two containers on one named volume, the second was refused while the first ran; after the first was killed with SIGKILL, a new container got the lock at once. There is no heartbeat, no PID file and no takeover timeout: the kernel releases the lock when the last process holding the descriptor exits, and in a container all processes exit together. This replaces OpenClaw-style time-based takeover with a rule that has no window in which two processes both believe they own the volume.
-- **`state.lock`: one state transition at a time.** The entrypoint takes it in a subshell for its checks and steps and releases it before `exec`, as Nextcloud does. The in-container upgrade, rollback and repair commands take the same lock for their whole run and re-read the state record after they get it, never before, so a decision is never made on a record another process was about to change.
-- **The upgrade command runs only in the owning container.** At start the entrypoint writes a random boot identifier to a container-local path (for example under `/run`) and, while holding `owner.lock`, the same identifier into the volume. The upgrade command refuses to run unless the two match. A one-off `docker run … upgrade` on the same volume goes through the entrypoint like any other start: while the main container runs it cannot get `owner.lock`; when nothing runs, it becomes the owner and upgrades offline.
+- **`owner.lock`: one container per volume.** The entrypoint takes it with `flock -n` on a file descriptor that stays open in whatever it `exec`s. *Tested:* with two containers on one named volume, the second was refused while the first ran; after the first was killed with SIGKILL, a new container got the lock at once. There is no heartbeat, PID file or takeover timeout: the kernel releases the lock when the last process holding the descriptor exits, and in a container all processes exit together.
+- **`state.lock`: one state transition at a time.** The boot gate holds it in a subshell and releases it before `exec`, as Nextcloud does; steps the gate runs are internal calls under that lock. The online and offline `upgrade`, `rollback`, `repair` and `resume` commands take it for their whole run and re-read the state record only after they have it.
+- **Online commands run only in the owning container.** At start the entrypoint writes a random boot identifier to a container-local path (for example under `/run`) and, while holding `owner.lock`, the same identifier into the volume; online commands refuse to run unless the two match. A one-off `docker run` on the same volume cannot get `owner.lock` while the main container runs.
 
-Whether `flock` behaves the same on every volume driver and network filesystem is something I did not verify; test it on the storage the users actually have. Docker's documentation notes that "bind mounts are dependent on the directory structure and OS of the host machine" while volumes are managed by Docker ([Docker volumes](https://docs.docker.com/engine/storage/volumes/)), so lock behavior can differ between them. The tested case is a local named volume.
+Whether `flock` behaves the same on every volume driver and network filesystem is something I did not verify; Docker's documentation notes that "bind mounts are dependent on the directory structure and OS of the host machine" while volumes are managed by Docker ([Docker volumes](https://docs.docker.com/engine/storage/volumes/)). The tested case is a local named volume.
 
 ### 5.5 First start as a transaction
 
-A first start may download, build, create databases and seed configuration. To make every interruption recoverable without a human (inference, tested with the stub as described in 5.3):
+A first start may download, build, create databases and seed configuration. To make every interruption recoverable without a human (inference, tested with the stub):
 
 1. **Recognise an empty volume.** Nothing outside `.platform/` and no state record. Anything else without a state record is refused (section 5.13).
-2. **Write the intent first.** `phase=installing`, a new `install_id`, and the list of paths this install may create (for example `app/`, `data/`, the default config file). Nothing else exists yet.
-3. **Install the release into a temporary directory under the volume,** with `npm ci` and the integrity steps in 5.15, then rename it into place. Re-runnable: the whole directory is discarded on retry.
+2. **Write the intent first.** `phase=installing` and the list of paths this install may create (for example `releases/`, `data/`, the default config file). Nothing else exists yet.
+3. **Install the release into its own directory,** with `npm ci` and the integrity steps in 5.15. Re-runnable: the directory is discarded on retry.
 4. **Create and seed databases and configuration.** Re-runnable only by discarding and recreating them, which is safe because services have never run: nothing in them came from the user.
-5. **Write `phase=ready`** with the release manifest and the runtime record. This is the commit point.
+5. **Write `phase=ready`** with the release directory, its manifest and the runtime record. This is the commit point.
 
-On the next start, `phase=installing` means "our own leftovers": the entrypoint deletes exactly the recorded paths and starts again from step 2. Because services start only after step 5, no user data can exist in those paths. A volume with data and no record is never treated as leftovers. That one rule removes the conflict between "retry a failed first start" and "refuse an old volume": the record says which case it is.
+On the next start, `phase=installing` means "our own leftovers": the bootstrap deletes exactly the recorded paths and starts again from step 2. A volume with data and no record is never treated as leftovers. That one rule removes the conflict between retrying a failed first start and refusing an old volume: the record says which case it is.
 
-Two practical additions: a Docker `HEALTHCHECK` with a `--start-period` long enough for a first install on a slow network, and a documentation line that the first start needs network access to the package registry, because the user's firewall is part of your installer.
+Two practical additions: a Docker `HEALTHCHECK` with a `--start-period` long enough for a first install on a slow network, and a documentation line that the first start needs network access to the package registry.
 
 ### 5.6 Upgrades and migrations: one recovery protocol
 
-The upgrade command runs in the same container as the services it replaces, which has no counterpart in the baked model. The steps below give one protocol for upgrades started by the command and for migrations the entrypoint finds pending at start (inference; the boot-time migration path was tested with the stub as described in 5.3).
+The upgrade command runs in the same container as the services it replaces, which has no counterpart in the baked model. One protocol covers upgrades started by the command and migrations the boot gate finds pending (inference; the boot path was tested with the stub). The commit point is `step=backed-up`.
 
-1. **Lock and check.** Take `state.lock`; re-read the record; require `phase=ready`; run the same checks as the entrypoint. The candidate must compare greater than the installed version; its manifest must list the image's Node major; every database's actual schema must be within the candidate's `oldest`…`current` range.
-2. **Stage.** Install the candidate into its own release directory beside the current one, with the integrity steps in 5.15, and run its self-test without opening the live databases. Nothing in use has changed; on failure delete the directory and stop.
-3. **Record intent.** Write `phase=upgrading`, from and candidate versions, a new backup identifier, `step=stopping`.
-4. **Stop every writer.** Stop all services and scheduled jobs through PM2 and wait until their processes have exited, not just been signalled. The upgrade command now holds `state.lock` inside the only container that can own the volume, so nothing else writes. The upgrade command must not itself be a descendant of any service it stops: PM2's `treekill` option defaults to true, so stopping an app also kills its child processes ([PM2 schema.json](https://github.com/Unitech/pm2/blob/master/lib/API/schema.json)). *Inference:* when the agent starts its own upgrade, it should hand off to a process outside the services' process trees (for example `docker exec … platform upgrade`, or a double fork that leaves the upgrader reparented to the init process) and only then report that the upgrade has begun.
-5. **Take one recovery point.** Copy every database with the backup API or `VACUUM INTO`, copy the configuration files, and note the current release directory (kept on disk). Write a manifest of the backup (files, sizes, hashes, from and candidate versions) last, then set `step=backed-up`. The SQLite backup API gives one consistent database; stopping the writers first is what makes all databases and configuration belong to the same moment.
-6. **Switch.** Atomically repoint the current-release link to the candidate; `step=switched`.
-7. **Migrate.** Run the candidate's migration command, with no services running; `step=migrated` only after every database succeeded.
-8. **Probe.** Start the candidate's services in a probe mode that does not accept normal work (no message intake, no scheduled jobs) and run the candidate's own health command against it. This avoids a circular dependency: the probe does not read `phase=ready`, which is not yet written.
-9. **Commit.** Write `phase=ready` with the candidate's manifest and the runtime record, then restart the services normally. Keep the previous release directory and the recovery point until the next successful upgrade.
+1. **Lock and check.** Take `state.lock` (the boot gate already holds it); re-read the record; require `phase=ready`; run the gate's checks. The candidate must compare greater than the installed version, list the image's Node major, and cover every database's actual schema.
+2. **Stage.** Install the candidate into its own release directory with the integrity steps in 5.15 and run its self-test without opening the live databases. On failure delete the directory and stop; nothing in use changed.
+3. **Record intent.** Write `phase=upgrading` with origin, versions, a new backup identifier and `step=stopping`.
+4. **Stop every writer.** Stop all services and scheduled jobs through PM2 and wait until their processes have exited, not just been signalled. `pm2-runtime` must run with `--no-auto-exit`, or it ends the container once no app is online (5.8). The upgrade command must not itself be a descendant of any service it stops: PM2's `treekill` option defaults to true, so stopping an app also kills its child processes ([PM2 schema.json](https://github.com/Unitech/pm2/blob/master/lib/API/schema.json)). *Inference:* when the agent starts its own upgrade, it should hand off to a process outside the services' process trees (for example `docker exec … platform upgrade`, or a double fork that leaves the upgrader reparented to the init process) and only then report that the upgrade has begun.
+5. **Take one recovery point.** Copy every database with the backup API or `VACUUM INTO` and copy the configuration files; the previous release directory stays where it is. Write a backup manifest (files, sizes, hashes, versions), `fsync` every file and the backup directory, and only then write `step=backed-up`. From here a restore can be repeated as often as needed, including after a power loss during the restore.
+6. **Switch and migrate.** Run the candidate's migration command with no services running; then write the candidate's directory into the record with `step=migrated`.
+7. **Probe.** Start the candidate's services in a probe mode that accepts no normal work (no message intake, no scheduled jobs) and run its health command. Then stop the probe processes and confirm they have exited.
+8. **Commit and start.** Write `phase=ready` with the candidate's directory, manifest and runtime record, then start the services normally. Keep the previous release directory and the recovery point until the next successful upgrade.
 
-What happens on failure:
+Failure paths, split at the commit point:
 
-- **Failure while the command is still running** (a step returns an error): stop services, restore the recovery point (databases, configuration, release link), write `phase=ready` for the previous version with the failure noted, restart the previous services. If the restore itself fails, write `phase=maintenance` with the reason.
-- **Crash or container stop during the protocol:** the next start finds `phase=upgrading` and runs `recover`. Before `step=backed-up` nothing in use changed, so it discards the staged release and returns to the previous `ready` state. From `step=backed-up` on, it restores the recovery point and then persists `phase=maintenance` saying what was interrupted. The operator chooses `resume` (start the restored previous version) or a new upgrade. An interrupted upgrade is never retried automatically; the cause of the crash is unknown, and a person deciding once is cheaper than an automatic loop.
-- **A migration found pending at start** (for example after restoring older data under a newer app) runs steps 3–5 and 7–9 without staging or switching, under the same rules.
-- **A crash after commit** (the new version passes the probe, then fails in normal work) is outside the transaction. An optional backstop: the entrypoint counts starts in the state record and the health command resets the count after the services have stayed healthy for some minutes; above a limit, the entrypoint persists maintenance and offers rollback.
-- **Rollback** is the same protocol in reverse, run on request: stop writers, restore the kept recovery point and release, commit `ready` for the previous version. Data written since the upgrade is lost, and the rollback command should say so before it starts. It also needs the previous release's native modules to match the current runtime, which the entrypoint checks on the next start.
+- **Before `step=backed-up`** there is no complete recovery point and no data has changed. An online upgrade restarts the previous services and writes `phase=ready` for the previous version with the failure noted; nothing is restored.
+- **From `step=backed-up` on,** the recovery point is restored (databases, configuration, previous release directory in the record). An online upgrade whose command is still running then writes `phase=ready` for the previous version and restarts its services, which ran on exactly this data before.
+- **Crash or container stop during the protocol:** the next boot finds `phase=upgrading` and runs `recover`: before the commit point it returns to the previous `ready` state; after it, it restores and persists `phase=maintenance`. An interrupted upgrade is never retried automatically; the operator decides once.
+- **A migration found pending at boot** runs steps 3, 5, 6 and 8 under the gate's lock, without staging or probe workload. If it fails at any step, the bootstrap restores (if past the commit point) and persists `phase=maintenance`; it never writes `ready`, because the previous release could not start on this data either, and the next boot would only migrate again.
+- **A crash after commit** (the new version passes the probe, then fails in normal work) is outside the transaction. If only a PM2 child crashes, the container stays up; the health check reports it and alerts, and a person decides whether to roll back. Nothing counts restarts automatically.
+- **Rollback** is the same protocol in reverse, run on request: first check that the previous release directory, or a rebuild of it, matches the current image build (5.9); only then stop writers, restore the kept recovery point and commit `ready` for the previous version. Data written since the upgrade is lost, and the command should say so before it starts.
 
 OpenClaw's documentation is the closest published counterpart: backups before schemas advance, reuse of a completed backup group on retry under stated conditions, a distinct exit code and a repair command ([OpenClaw docs](https://docs.openclaw.ai/install/docker)). Home Assistant's Supervisor rolls back when an update "fails to start" ([Supervisor docs](https://contributors.home-assistant.io/os/supervisor/)). Nextcloud's pre- and post-upgrade hooks are a model for letting third-party components act around the transaction ([README](https://raw.githubusercontent.com/nextcloud/docker/master/README.md)).
 
 ### 5.7 Restart policy, maintenance state and health checks
 
-A failed migration must not be retried by an automatic restart, and section 4.4 shows that neither an exit code nor exiting before PM2 starts guarantees that. The remaining options (inference, with the first one tested):
+A failed migration must not be retried by an automatic restart, and section 4.4 shows that an exit code does not prevent that. Two options (inference, both tested):
 
-- **Persisted maintenance, container stays up (recommended).** On a failed step the init command writes `phase=maintenance` with a reason. The entrypoint checks the record before anything else, and in maintenance it `exec`s a small holder process instead of the services: it logs the reason, keeps `owner.lock`, and lets the operator run `docker exec … platform repair`, `resume` or `rollback` in the same container. *Tested* with `--restart unless-stopped`: a container whose start script found a maintenance flag on its volume stayed running with zero restarts, reported `unhealthy`, and after `docker restart` held again without re-running the step it had recorded.
-- **Exit with a bounded policy.** `--restart on-failure:N` stops after N restarts (tested with N=2). This works only if every user runs that policy; `unless-stopped`, which many compose files use, restarts forever.
+- **Persisted maintenance, container stays up (recommended).** A failed step writes `phase=maintenance` with a reason. The gate reads it before anything else and `exec`s a small holder process instead of the services; the holder logs the reason and keeps `owner.lock`. The operator runs `docker exec … platform repair` or `resume`, which change the record under `state.lock`, and then `docker restart`, so the full gate runs again; there is no in-place handover from the holder to PM2. *Tested* with `--restart unless-stopped`: a container whose start script found a maintenance flag on its volume stayed running with zero restarts, reported `unhealthy`, and after `docker restart` held again without re-running the step it had recorded.
+- **Exit with a bounded policy.** `--restart on-failure:N` stops after N restarts (tested with N=2). This works only if every user runs that policy; `unless-stopped` restarts forever.
 
-Health checks then report state; they do not repair it:
+Health checks report state; they do not repair it:
 
-- Docker's `HEALTHCHECK` defaults are a 30-second interval and timeout, three retries and a `--start-period` of 0 seconds; probe failures during the start period "will not be counted towards the maximum number of retries," and exit code 0 means healthy and 1 unhealthy ([Dockerfile reference](https://docs.docker.com/reference/dockerfile/)). On plain Docker Engine an unhealthy status is reported, not acted on; the tested maintenance container stayed `unhealthy` with no restart. Kubernetes liveness probes are different: on failure "the kubelet kills the container" and restarts it ([Kubernetes probes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)). Do not map a maintenance state onto a liveness probe, or the orchestrator recreates the loop.
-- The health command should report healthy only when `phase=ready`, every service PM2 manages is online and its restart count is not climbing, and the databases open. It should not only check that PM2 is running.
-- It should not depend on the package registry, or a registry outage marks healthy agents unhealthy.
+- Docker's `HEALTHCHECK` defaults are a 30-second interval and timeout, three retries and a `--start-period` of 0 seconds; probe failures during the start period "will not be counted towards the maximum number of retries," and exit code 0 means healthy and 1 unhealthy ([Dockerfile reference](https://docs.docker.com/reference/dockerfile/)). On plain Docker Engine an unhealthy status is reported, not acted on (tested). Kubernetes liveness probes are different: on failure "the kubelet kills the container" ([Kubernetes probes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)), so do not map maintenance onto a liveness probe.
+- The health command reports healthy only when `phase=ready`, every service is online in PM2 with a restart count that is not climbing, and the databases open. It must not depend on the package registry.
 
 ### 5.8 PID 1, signals and PM2 in a container
 
 The Node project's Docker guidance says "Node.js was not designed to run as PID 1," and such a process "will not respond to `SIGINT`" and similar signals; the fixes are `docker run --init` or Tini in the image, and `CMD ["node","index.js"]` rather than npm so signals are not swallowed ([docker-node best practices](https://github.com/nodejs/docker-node/blob/main/docs/BestPractices.md)). The Tini README: "All Tini does is spawn a single child (Tini is meant to be run in a container), and wait for it to exit all the while reaping zombies and performing signal forwarding" ([Tini README](https://github.com/krallin/tini/blob/master/README.md)).
 
-The Docker build guide ends its entrypoint example with `exec "$@"` and explains that `exec` makes "the final running application" become "the container's PID 1," so it receives the container's signals ([Docker build best practices](https://docs.docker.com/build/building/best-practices/)); with Tini as PID 1, the same `exec` makes the application Tini's direct child, which is what Tini forwards signals to. The Dockerfile reference adds that exec-form `ENTRYPOINT` receives `docker stop`'s signal, while shell form runs under `/bin/sh -c`, "which does not pass signals," so `docker stop` waits and then sends SIGKILL (about 10 seconds versus about 0.2 in the page's example) ([Dockerfile reference](https://docs.docker.com/reference/dockerfile/)). `docker stop` sends SIGTERM and the default timeout is 10 seconds for Linux containers ([docker stop](https://docs.docker.com/reference/cli/docker/container/stop/)). PM2's page calls `pm2-runtime` "a drop-in replacement Node.js binary for containers" and says that by default PM2 waits 1600 ms before a final SIGKILL (`kill_timeout`); the page does not mention PID 1 or zombie reaping ([PM2 Docker docs](https://pm2.keymetrics.io/docs/usage/docker-pm2-nodejs/)). `pm2-runtime` exits when no application has stayed online, unless started with `--no-auto-exit` ([Runtime4Docker.js](https://github.com/Unitech/pm2/blob/master/lib/binaries/Runtime4Docker.js)).
+The Docker build guide ends its entrypoint example with `exec "$@"` and explains that `exec` makes "the final running application" become "the container's PID 1," so it receives the container's signals ([Docker build best practices](https://docs.docker.com/build/building/best-practices/)); with Tini as PID 1, the same `exec` makes the application Tini's direct child. The Dockerfile reference adds that shell-form `ENTRYPOINT` runs under `/bin/sh -c`, "which does not pass signals," so `docker stop` waits and then sends SIGKILL ([Dockerfile reference](https://docs.docker.com/reference/dockerfile/)); `docker stop` sends SIGTERM and the default timeout is 10 seconds for Linux containers ([docker stop](https://docs.docker.com/reference/cli/docker/container/stop/)). PM2's page calls `pm2-runtime` "a drop-in replacement Node.js binary for containers" and says that by default PM2 waits 1600 ms before a final SIGKILL (`kill_timeout`) ([PM2 Docker docs](https://pm2.keymetrics.io/docs/usage/docker-pm2-nodejs/)). In `Runtime4Docker.js`, `--no-auto-exit` is documented as "do not exit if all processes are errored/stopped or 0 apps launched"; without it, the runtime checks every 2 seconds and exits with code 2 after repeated checks find no app online ([Runtime4Docker.js](https://github.com/Unitech/pm2/blob/master/lib/binaries/Runtime4Docker.js)). *Tested* with PM2 7.0.1 in a throwaway container: after `pm2 stop` of the only app, the default runtime exited with code 2 about 9 seconds later; with `--no-auto-exit` it was still running 20 seconds later.
 
 Putting this together (inference):
 
-- Run `tini` (or `--init`) as PID 1, then the entrypoint, then `exec pm2-runtime` on an ecosystem file in the foreground. Do not start the PM2 daemon in the background and tail a log.
+- Run `tini` (or `--init`) as PID 1, then the entrypoint, then `exec pm2-runtime --no-auto-exit` on an ecosystem file. Without the flag, stopping every service for an online upgrade ends the container, and the upgrader with it.
 - Make the stop budget consistent: service shutdown time (SQLite checkpoints) must fit within PM2's `kill_timeout`, which must fit within Docker's stop timeout. PM2's 1.6-second default is short for services that flush databases.
-- Decide deliberately whether `pm2-runtime` may auto-exit. Exiting hands the problem to the restart policy, which re-runs the entrypoint; the checks in 5.3 make that safe, and the optional start counter in 5.6 turns a persistent failure into maintenance.
-- An init matters when the app spawns child processes (installers, headless browsers), which otherwise create zombies.
-- PM2's startup generator targets host init systems ([PM2 startup](https://pm2.keymetrics.io/docs/usage/startup/)); in a container the runtime is the boot manager. Rebuilding the process list from the ecosystem file rather than `pm2 save`/`resurrect` avoids a dependency on a dump in the volume. That is my design preference, not something the PM2 pages state.
+- Rebuild the process list from the ecosystem file at every start rather than relying on `pm2 save`/`resurrect`; PM2's startup generator targets host init systems ([PM2 startup](https://pm2.keymetrics.io/docs/usage/startup/)), and in a container the runtime is the boot manager. That is my design preference, not something the PM2 pages state.
 
 ### 5.9 Native modules after a runtime change
 
-The `rebuild` step in 5.3 runs when the recorded runtime differs from the current one in Node module ABI, platform, architecture, libc or base OS release (inference):
+The `rebuild` step in 5.3 runs whenever the image's build identity differs from the one recorded for the active release (inference, tested with the stub):
 
-- Rebuild every native module in the installed release (`npm rebuild`), which either compiles (build tools in the image) or downloads prebuilt binaries (network). Either way it is a networked step like the first install, and it is retryable because it changes no user data.
-- Commit the new runtime record only after the rebuild and a load test of the native modules succeed; a crash in between leaves the old record, so the next start rebuilds again.
-- If the installed release does not support the image's Node major at all, rebuilding does not help; the entrypoint refuses and points to an app upgrade or the previous image.
-- Pinning Node 24.x keeps this quiet between releases; the first move to a new major, or a base OS change on an unsuffixed tag, triggers a rebuild on every volume.
+- **Why the build identity.** It is the simplest rule that is never wrong in the unsafe direction. Node version, module ABI, platform, architecture and glibc version are recorded as diagnostics, but they do not cover everything an addon links against: Node does not report a musl version, and a system library can change while `/etc/os-release` stays the same. The cost is a rebuild after every image change, which is rare under this release policy.
+- **Rebuild into a copy.** Copy the active release directory, run `npm rebuild` there for the allowlisted packages only (5.15; with package names, `npm rebuild` rebuilds only those packages, [npm rebuild](https://docs.npmjs.com/cli/v11/commands/npm-rebuild)), load-test the native modules, then commit one state write that names the new directory and the new build identity together. An interrupted rebuild leaves the active directory and record untouched. *Tested:* interrupting the rebuild under image B and starting image A again started on a tree built entirely for A; the same test with an in-place rebuild started image A on a tree mixing modules built for A and B.
+- **It is networked.** Prebuilt binaries are downloaded or modules compiled with the image's build tools. A failure returns the retry code because no user data changed.
+- **Refuse what a rebuild cannot fix.** If the release does not list the image's Node major, the gate refuses and points to an app upgrade or the previous image.
 
 ### 5.10 Volume layout and backups
 
@@ -488,7 +497,7 @@ Why one home volume suits the team's design (inference): app tree, state record,
 
 Costs to manage:
 
-- **A backup is consistent only if taken without writers.** Archiving the volume while services run can capture the app tree, the state record and each database at different moments. Either stop the container first (`docker stop`, archive the volume with a one-off container, `docker start`), or use the platform's own backup command, which stops writers inside the container and takes the recovery point of 5.6. Restoring an archive restores the state record with it, and the entrypoint's schema check then confirms that the record and the databases agree.
+- **A backup is consistent only if taken without writers.** Archiving the volume while services run can capture the release, the state record and each database at different moments. Stop the container first (`docker stop`, archive with a one-off container, `docker start`), or use the platform's backup command, which takes the recovery point of 5.6. On restore, the gate's schema check confirms that record and databases agree.
 - **Image content over the mount point is hidden.** Docker populates an empty volume from the image directory at first mount, but if the volume holds data, "the pre-existing files are obscured by the mount" ([Docker volumes](https://docs.docker.com/engine/storage/volumes/)). Skeleton files the image puts in the home directory reach only new volumes, so the entrypoint must write anything it needs explicitly. This may explain why older volumes behaved differently from fresh ones (inference).
 - **Caches travel with backups.** Keep npm cache and build output in a named subdirectory that can be excluded or deleted.
 - **Ownership.** Jenkins and Node-RED both document UID problems with bind mounts; prefer a named volume and a fixed UID.
@@ -501,7 +510,7 @@ Options, least to most new machinery (all inference, each a team decision):
 
 1. **Release-time rule.** Add a release checklist step: has the pinned Node line had a security release since the last image publish? If so, rebuild and republish. No new machinery, but tied to release cadence.
 2. **Calendar rule.** Rebuild and republish within a stated number of days of each Node security release, even with no Docker file change. This is an exception to the current policy.
-3. **Staleness warning in the upgrade command.** It already runs in the container and can read `node --version`; it could compare against a minimum from release metadata and print "pull the latest image and recreate the container." This makes staleness visible without rebuild automation, but it is new behavior with its own maintenance cost.
+3. **Staleness warning in the upgrade command.** It could compare `node --version` with a minimum from release metadata and tell the user to pull and recreate. Visible, but new behavior with its own maintenance cost.
 4. **Unattended OS or Node updates inside the container.** Not recommended: it makes contents non-reproducible, and I found no source recommending it for containers.
 
 Whether a rebuild actually picks up the patched Node depends on how the Dockerfile gets Node (inference from the Docker build guide's description of `--pull` and `--no-cache`, [Docker guidance](https://docs.docker.com/build/building/best-practices/)):
@@ -517,7 +526,7 @@ In every case, the release step should check `node --version` inside the built i
 What users need to know (documentation, not mechanism):
 
 - That this image is runtime-only, that the app installs on first start (and needs network access), and the name of the volume that holds everything.
-- That the app upgrades with the platform's upgrade command inside the running container, and that the image only carries the runtime. People are conditioned by the baked model: Home Assistant, GitLab, n8n and Nextcloud all say "pull the new image." The runtime-only image inverts the usual instruction, so the README should say it first.
+- That the app upgrades with the platform's upgrade command inside the container, and the image only carries the runtime. Home Assistant, GitLab, n8n and Nextcloud all say "pull the new image," so the README should state the inverted instruction first.
 - That `docker pull` only downloads the new image; a running container keeps the old runtime until it is recreated. The runtime update is: `docker pull <image>`, then `docker stop <name>` and `docker rm <name>`, then the same `docker run` command as before with the same `-v <volume>:/home/app` (or `docker compose pull` followed by `docker compose up -d`, which recreates the service). The volume name is what must not change; `docker compose down -v` deletes it.
 - How to see the current state: image digest, Node version and runtime record, app version, phase. Support requests need one status command whose output is pasted into issues.
 - When a pull and recreate is required: Node major changes, Debian release changes, or the Node security patches discussed above.
@@ -576,7 +585,7 @@ The opposite failure is documented in two small projects. A pull request to Agen
 
 1. **The home directory is the product.** Memory, skills, history and credentials are the accumulated value; the application is replaceable. Hermes calls `/opt/data` the single source of truth; OpenClaw says back up state before upgrading and not to delete state or lock files to get around errors. A single home volume makes the same statement structurally. Protect it first: a recovery point before every upgrade, a documented restore, and no automatic step that can destroy it. (`docker compose down -v` deletes the volume, as both community OpenClaw READMEs warn.)
 2. **The upgrader is the thing being upgraded.** An upgrade the agent starts itself must run outside the agent's own process tree, or step 4 kills it. Then stage, stop writers, back up, switch, migrate, probe, commit, and keep the previous release (5.6).
-3. **Writable code is a trust boundary.** Hermes makes its application tree root-owned and read-only and confines self-improvement to skills, memory, plugins and config. A runtime-only model needs the tree writable by whoever runs the upgrade. *Inference:* if the agent and the upgrader run as the same user, anything that can make the agent run commands can change its own code and its state record, and the change survives container recreation. The effective fix is a different identity: the upgrader owns the app tree, the agent's services run as a user that can read it but not write it. A start-time integrity check helps only with a reference the agent cannot write (5.15). Keep agent-writable content (skills, memory, plugin output) outside the application tree. In a baked image, recreation resets the code; here it does not.
+3. **Writable code is a trust boundary.** Hermes makes its application tree root-owned and read-only and confines self-improvement to skills, memory, plugins and config. A runtime-only model needs the tree writable by whoever runs the upgrade. *Inference:* if the agent and the upgrader run as the same user, anything that can make the agent run commands can change its own code and state record, and the change survives container recreation. The effective fix is a different identity: the upgrader owns the release directories, the agent's services can read but not write them. A start-time integrity check helps only with a reference the agent cannot write (5.15). In a baked image, recreation resets the code; here it does not.
 4. **Agents are stateful during upgrades.** Open sessions, scheduled jobs and in-flight tool calls exist. *Inference:* connections such as WebSocket sessions drop when services stop or the container is recreated. Drain or checkpoint work before step 4 of 5.6 and make scheduled jobs tolerate a missed window, in line with twelve-factor's guidance on robustness against sudden death ([Disposability](https://12factor.net/disposability)).
 5. **Several components share one home.** With a component installer, the state record (or a manifest next to it) should list component versions and their schema ranges too, and the recovery point should cover their databases.
 6. **Single owner per home.** Two containers on one agent home can double-act on messages and corrupt SQLite; `owner.lock` prevents the second from starting (5.4).
@@ -587,43 +596,38 @@ The opposite failure is documented in two small projects. A pull request to Agen
 A concrete, ordered checklist for the runtime-only model. Items marked "optional" are new mechanisms worth weighing against their cost.
 
 **Image**
-- [ ] Node pinned to a major (24.x); Debian or Alpine release stated in the Dockerfile; glibc or musl choice documented.
-- [ ] Tools the installer and app need are installed, including `tini`, `flock` and CA certificates.
-- [ ] Non-root user with a fixed UID; documented.
-- [ ] Image identity (generation, Node major, base OS) available at a known path and printed at start.
-- [ ] `ENTRYPOINT` in exec form with Tini; the entrypoint ends with `exec "$@"`.
-- [ ] `HEALTHCHECK` with a start period that covers first install and migration.
-- [ ] Stop timeout reviewed against service shutdown times.
+- [ ] Node pinned to a major (24.x); Debian or Alpine release stated in the Dockerfile.
+- [ ] Platform bootstrap shipped in the image; it never loads the app tree.
+- [ ] `tini`, `flock`, CA certificates and the bootstrap's dependencies installed; non-root user with a fixed UID.
+- [ ] Build identity written into the image and printed at start.
+- [ ] `ENTRYPOINT` in exec form with Tini; `HEALTHCHECK` with a start period that covers first install and migration.
 
-**State and entrypoint**
+**State and boot gate**
 - [ ] Control files in `.platform/`; a volume with only `.platform/` counts as empty.
 - [ ] State record written atomically; schema always read from the databases.
 - [ ] `owner.lock` held for the container's lifetime; a second container exits.
-- [ ] `state.lock` taken in a subshell and released before `exec`; the upgrade, rollback and repair commands take the same lock and re-read state inside it.
-- [ ] Checks in order: ownership, phase, Node major in the release's range, runtime record, schema range per database.
-- [ ] Bounded loop of steps; services start only when every check passes.
-- [ ] Data without a state record, a corrupt record or an unreadable schema: held in maintenance.
+- [ ] `state.lock` failure stops the gate before any check; the lock is released before `exec`.
+- [ ] Manifest validated; all databases checked before `migrate` or `start`; unknown, unreadable or out-of-range data refused.
+- [ ] Offline and online `upgrade`, `repair`, `resume`, `rollback` take both locks and skip the gate.
 
 **First start**
-- [ ] Install intent and owned paths recorded before anything is created.
-- [ ] Leftovers of an interrupted install discarded and the install restarted; nothing else ever deleted.
+- [ ] Install intent and owned paths recorded before anything is created; leftovers of an interrupted install discarded, nothing else ever deleted.
 - [ ] Retry only for steps that changed no user data.
 
 **Upgrade and migration**
-- [ ] Candidate compared with SemVer precedence; equal is a no-op, lower is refused.
-- [ ] Candidate staged and verified beside the current release.
-- [ ] All writers stopped before the recovery point; every database and the configuration copied in the same window; backup manifest written last.
-- [ ] Migration, then a probe that accepts no normal work, then commit.
-- [ ] Failure with the command alive: restore and return to the previous version. Crash: restore and persist maintenance; never retried automatically.
-- [ ] Previous release and recovery point kept until the next successful upgrade; rollback command states what data it discards.
-- [ ] Start counter that turns a post-upgrade crash loop into maintenance (optional).
+- [ ] Candidate compared with `semver` behind a stated input contract; equal is a no-op, lower is refused.
+- [ ] Candidate staged and verified beside the current release; upgrader outside the services' process tree.
+- [ ] All writers stopped; recovery point written and `fsync`'d completely before `step=backed-up`.
+- [ ] Migration, then a probe that accepts no normal work, probe stopped, then commit and start.
+- [ ] Before the commit point: previous version restarted, nothing restored. After it: restore. Crash: restore and persist maintenance. Boot migration failure: never `ready`.
+- [ ] Rollback checks the previous release against the current image before replacing data, and states what data it discards.
 
 **Runtime and supervision**
-- [ ] PID 1 is an init; PM2 runs as `pm2-runtime` in the foreground; auto-exit behavior chosen deliberately.
+- [ ] PID 1 is an init; `pm2-runtime --no-auto-exit` in the foreground.
 - [ ] Service graceful-stop time is less than PM2's `kill_timeout`, which is less than Docker's stop timeout.
-- [ ] Failed steps persist maintenance; maintenance holds the container up, unhealthy, with repair commands available through `docker exec`.
-- [ ] Health command reads application state (phase, PM2 status and restart counts, databases open), not just "PM2 is up"; no liveness probe mapped to it.
-- [ ] Native modules rebuilt when Node module ABI, platform, architecture, libc or base OS differ from the record.
+- [ ] Maintenance holds the container up; `repair`/`resume` change state under the lock, then `docker restart`.
+- [ ] Health command reads phase, PM2 status and restart counts, and database access; it alerts, and a person decides on rollback.
+- [ ] Native modules rebuilt into a copy whenever the image build identity changes; allowlisted scripts only.
 
 **Volume**
 - [ ] One named volume for the home directory; layout documented (control files, data, app, cache).
@@ -637,7 +641,7 @@ A concrete, ordered checklist for the runtime-only model. Items marked "optional
 - [ ] Upgrade command warns when the container's Node is older than the platform's recommended version (optional).
 - [ ] Digest of every published `latest` recorded in release notes, with the registry's retention of untagged manifests checked.
 - [ ] `npm ci --ignore-scripts`, `npm audit signatures`, then allowlisted install scripts.
-- [ ] Status command prints image digest or generation, Node version and runtime record, app version, phase, lockfile hash.
+- [ ] Status command prints image build identity, Node version, app version, phase and lockfile hash.
 - [ ] Agent services run as a user that cannot write the app tree (optional, see 6.4).
 
 **Users**
@@ -699,8 +703,7 @@ Not verified (flagged in the text or left out):
 - **Discourse:** the exact rule that blocks the web upgrader on an old image; I verified only a maintenance-guide comment.
 - **Home Assistant Supervisor:** update mechanics.
 - **`flock` on network filesystems and volume drivers other than a local named volume**, **whether the platform's SQLite binding compiles native code**, and **registry retention of untagged manifests:** not checked.
-- **PM2 behavior** is read from `Runtime4Docker.js`, not run; the Docker restart-policy and health-status behavior was run on one Docker Engine version (29.2.1).
-- **The samples in section 5** were run with a stub in place of a real platform; they show the control flow and lock behavior, not a production implementation.
+- **Tested behavior** covers one Docker Engine (29.2.1) and one PM2 (7.0.1). The section 5 samples ran with a stub bootstrap; they show control flow and lock behavior, not a production implementation.
 - **Node security pages** also listed CVE-level detail that I did not cross-check; I rely only on dates, affected lines, the highest severity rating (HIGH) and the distribution index showing v24.22.3 and v24.23.0.
 
 Open design questions for the team (decisions, not recommendations):
@@ -708,8 +711,7 @@ Open design questions for the team (decisions, not recommendations):
 1. Is a Node security release a reason to republish the image when the Docker files are unchanged?
 2. Should the upgrade command warn when the container's Node is stale?
 3. Should agent services and the upgrader run as different identities?
-4. Should a post-upgrade crash loop be turned into maintenance automatically (start counter), or left to the operator?
-5. Does `latest` need a companion immutable tag once the first Node major change is due?
+4. Does `latest` need a companion immutable tag once the first Node major change is due?
 
 ## References
 
