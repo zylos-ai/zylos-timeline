@@ -767,6 +767,7 @@ Docker and container mechanics
 - [docker-node: Best practices](https://github.com/nodejs/docker-node/blob/main/docs/BestPractices.md)
 - [PM2: Docker integration (pm2-runtime)](https://pm2.keymetrics.io/docs/usage/docker-pm2-nodejs/)
 - [PM2: Runtime4Docker.js (pm2-runtime source)](https://github.com/Unitech/pm2/blob/master/lib/binaries/Runtime4Docker.js)
+- [PM2: schema.json (process options, including treekill)](https://github.com/Unitech/pm2/blob/master/lib/API/schema.json)
 - [PM2: Startup script generator](https://pm2.keymetrics.io/docs/usage/startup/)
 - [Development Containers: devcontainer.json reference](https://containers.dev/implementors/json_reference/)
 
@@ -781,6 +782,7 @@ Node.js and npm
 - [Node.js: November 2026 security releases](https://nodejs.org/en/blog/vulnerability/november-2026-security-releases)
 - [Node.js: December 2026 security releases (pre-announcement)](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases)
 - [npm: npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci)
+- [npm: npm rebuild](https://docs.npmjs.com/cli/v11/commands/npm-rebuild)
 - [npm: config](https://docs.npmjs.com/cli/v11/using-npm/config)
 - [npm: audit (signatures)](https://docs.npmjs.com/cli/v11/commands/npm-audit)
 - [npm: Generating provenance statements](https://docs.npmjs.com/generating-provenance-statements)
