@@ -19,11 +19,11 @@ What the evidence shows:
 - **Pure forms are rare; hybrids dominate.** Almost every project that keeps code in a volume still ships a new image for the runtime layer, and says so. Discourse's maintenance guide says those updates "are **not** picked up in `admin/upgrade`."
 - **The core hazard is three-way version skew** between the image, the application in the volume, and the data. Nextcloud's entrypoint takes a lock, compares the code version in the volume with the code version in the image, and refuses to start when the volume's code is newer. Its `version.php` records only that code was synced: it is copied before the install or `occ upgrade` runs, and the database schema is never read. A design that must survive failed migrations needs its own state record and must read the actual schema.
 - **Native modules tie the app in the volume to the runtime in the image.** Node's ABI guide says an addon built for one major loads on any minor or patch of it, and the app must be "recompiled, reinstalled, and redeployed" on a new major. Platform, CPU architecture, libc and linked system libraries matter too, so the check has to cover more than the Node major.
-- **Restart policies do not stop a failing start from looping.** On the local Docker Engine (29.2.1), a container whose entrypoint exits immediately with code 78 under `--restart on-failure` was restarted 8 times in about 15 seconds; `on-failure:2` stopped after 2; `unless-stopped` restarts even clean exits. A failed migration therefore has to be recorded on the volume so that the next start goes straight to a maintenance state instead of migrating again.
+- **Restart policies do not stop a failing start from looping.** On Docker Engine 29.2.1, an entrypoint exiting at once with code 78 was restarted 8 times in about 15 seconds under `--restart on-failure`, and `unless-stopped` restarts even clean exits. A failed migration therefore has to be recorded on the volume so that the next start goes straight to a maintenance state instead of migrating again.
 - **Rarely republished images drift from security fixes.** Node 24.x entered Maintenance LTS on 2026-10-20, and the Node project pre-announced a security release for 2026-12-09 covering 26.x, 24.x and 22.x. Under "republish only when the Docker files change," that release would not reach users automatically. This is the main structural weakness of the chosen policy (section 5.11).
 - **For AI agents the trade is sharper.** Both agent projects I read chose image-owned, read-only application code and put memory, skills and config on the data volume. A runtime-only design makes the application tree writable and persistent, which is a trust-boundary change (section 6).
 
-Recommendations in one paragraph: ship a small platform bootstrap in the image that never loads the app tree; keep a state record on the volume, separate from control files; have the boot gate validate that record, then check phase, runtime, native modules and the actual schema of every database before it starts anything; run first installs, rebuilds and upgrades as journaled transactions with a durable recovery point taken while all writers are stopped; persist failures as a maintenance state that keeps the container up instead of exiting into a restart loop; run `pm2-runtime` with `--no-auto-exit`; hold one lock for volume ownership and another for state transitions; refuse volumes that hold data but no state record; and give the release process a rule for Node security releases.
+Recommendations in one paragraph: a bootstrap in the image that never loads the app tree; a validated state record on the volume; a boot gate that checks phase, runtime, native modules and every database before starting anything; installs, rebuilds and upgrades as journaled transactions with a durable recovery point; failures persisted as a maintenance state that keeps the container up; two locks; refusal of volumes with data but no record; and a release rule for Node security fixes.
 
 Evidence labels: **Verified** means read in the cited source. **Tested** means I ran it locally; the transcripts are summarized where used. **Inference** is my reasoning from those sources. **Unverified** means I could not confirm it; I flag it or leave it out.
 
@@ -31,7 +31,7 @@ Evidence labels: **Verified** means read in the cited source. **Tested** means I
 
 The context is a small self-hosted agent platform: a Node.js CLI, PM2-managed services, SQLite databases, and a per-user home directory with configuration, memory and component installs, plus its own `upgrade` command and component installer. The team's decision, taken as given: image is runtime only (Node 24.x pinned); the whole home directory is one volume; the app installs on first start; upgrades run inside the container; the image is republished as `latest` only when the Docker files change at a release; older image-based instances are not migrated.
 
-Sources were fetched as raw files or pages on 2026-12-03 and quotations were checked word for word against the fetched text. Community images of other projects are labeled as third-party. Docker and PM2 behavior described as tested was run on a local Docker Engine 29.2.1 with throwaway containers; the samples in section 5 were run against temporary directories, including their failure paths. Dates are as of 2026-12-03.
+Sources were fetched as raw files or pages on 2026-12-03 and quotations were checked word for word against the fetched text. Community images of other projects are labeled as third-party. Docker and PM2 behavior described as tested was run on a local Docker Engine 29.2.1 with throwaway containers; the samples in section 5 were run against temporary directories, including their failure paths.
 
 ## 2. The Two Models, Precisely
 
@@ -181,7 +181,7 @@ The team's incident fits this pattern. The sources agree on backing up before mi
 
 On SQLite, the backup page describes the older method of copying the database file under a shared lock and notes: "If a power failure or operating system failure occurs while copying the database file the backup database may be corrupted following system recovery." The online backup API produces "a bit-wise identical copy of the source database as it was when the copying commenced"; `VACUUM INTO` is another option ([SQLite backup](https://www.sqlite.org/backup.html)). Each of these gives a consistent copy of one database. A platform with several databases plus configuration files gets one consistent recovery point only if nothing writes to any of them while the copies are taken (section 5.6).
 
-Takeover logic belongs in the volume too. OpenClaw's docs say "Keep one Gateway replica per state volume, and stop the old container before starting its replacement"; if the old container stopped abruptly, "allow up to 90 seconds from its last heartbeat for automatic takeover"; the state directory holds "state ownership locks"; and "Do not delete lock files or repeatedly restart competing containers" ([OpenClaw docs](https://docs.openclaw.ai/install/docker)). *Inference:* any "who owns this volume now" decision should be computed from lock and state files in the volume, not from image defaults or environment variables that differ between image generations. Section 5.4 uses a kernel file lock for this, which needs no heartbeat or timeout.
+Takeover logic belongs in the volume too. OpenClaw's docs say "Keep one Gateway replica per state volume, and stop the old container before starting its replacement"; if the old container stopped abruptly, "allow up to 90 seconds from its last heartbeat for automatic takeover"; the state directory holds "state ownership locks"; and "Do not delete lock files or repeatedly restart competing containers" ([OpenClaw docs](https://docs.openclaw.ai/install/docker)). *Inference:* ownership should be decided from the volume, not from image defaults; section 5.4 uses a kernel file lock, which needs no heartbeat.
 
 ### 4.5 Native modules versus the runtime in the image
 
@@ -255,15 +255,16 @@ Keep two kinds of files apart (inference):
 The state record is one small JSON file, written atomically (temporary file, `fsync`, rename, `fsync` of the directory). It holds:
 
 - **`phase`**: `installing`, `ready`, `upgrading` or `maintenance`. Only `ready` lets services start.
-- **`owned`** (while installing): the paths this install attempt may create, written before it creates any of them (5.5).
-- **`app`**: the active release directory and its manifest: version, supported Node majors, and for each database the oldest schema it can migrate from and the schema it expects. Services run from the directory named here, so switching releases is a state write, not a separate symlink.
+- **`install_id` and `owned`** (while installing): an identifier for this attempt and the relative paths it may create, written before it creates any of them (5.5).
+- **`app`**: the active release directory (relative to the volume) and its manifest: version, supported Node majors, and for each database the oldest schema it can migrate from and the schema it expects. Services run from the directory named here, so switching releases is a state write, not a separate symlink.
 - **`native`**: the build identity of the image the release's native modules were built under, plus Node version, module ABI, platform, architecture and libc, which are diagnostics.
-- **`upgrade`** (while upgrading): origin (online command or boot), from and candidate versions, the current step, the backup identifier.
+- **`dbs`**: the databases that existed when the current state was committed; it tells a missing database from a new one (5.3).
+- **`upgrade` and `prev`** (while upgrading): origin (`command` for an online or offline upgrade, `boot` for a migration the gate found), from and candidate versions, the current step and the backup identifier; `prev` is the record the transaction started from.
 - **`reason`** (in maintenance): what failed and which command resolves it.
 
 What the record deliberately does not hold is the current schema of each database. That is read from the databases themselves at every start (for example `PRAGMA user_version`), because a migration can advance a database before the record is updated, and a restored backup can move it back.
 
-Precedent for tying an in-volume artifact to the runtime: pingtxt writes the image's version next to the self-updated binary on the `/data` volume and runs that binary only "if that update was installed on this same image." In the merged code, when the image version differs or the updated binary fails to run, it deletes the updated binary and the version file and starts the image's own binary ([pingtxt PR 44](https://github.com/federico-it/pingtxt/pull/44)). That design treats the image as the authority and the volume's update as a cache. The team's design is the reverse: the volume is the authority for the app, so a runtime mismatch leads to a rebuild or a refusal instead of a discard.
+Precedent for tying an in-volume artifact to the runtime: pingtxt runs a self-updated binary from its `/data` volume only "if that update was installed on this same image," and otherwise discards it ([pingtxt PR 44](https://github.com/federico-it/pingtxt/pull/44)). There the image is the authority; here the volume is, so a runtime mismatch leads to a rebuild or a refusal instead.
 
 ### 5.3 The entrypoint: a fixed order of checks
 
@@ -314,14 +315,14 @@ esac
 Three entry modes share the same two locks:
 
 - **Normal boot** runs the gate: checks, at most five steps, then services start only on a `start` answer.
-- **Offline commands** (`docker run --rm -v <volume>:/home/app <image> upgrade`, or `repair`, `resume`, `rollback`) take `owner.lock` like any start, skip the gate and run the bootstrap command, which takes `state.lock` itself. A volume the gate refuses can therefore still be repaired or upgraded.
+- **Offline commands** (`docker run --rm -v <volume>:/home/app <image> upgrade`, or `repair`, `resume`, `rollback`) take `owner.lock` like any start, skip the gate and run the bootstrap command, which takes `state.lock` itself. A volume the gate refuses can therefore still be repaired or upgraded; the offline upgrade checks the candidate, not the installed release, which is never started offline (5.6 step 1).
 - **Online commands** (`docker exec <container> platform upgrade` and the others) run inside the owning container and take `state.lock` (5.4).
 
-`next-action` reads the state record, the runtime and the actual schemas and returns the one step that must happen next:
+`next-action` reads the state record, the runtime and the actual schemas and returns the one step that must happen next; `upgradeProblem` is the upgrade command's precondition (5.6):
 
 ```js
-// decide.js, part of the image's bootstrap: which step must run before
-// services may start (illustrative). It never loads the app tree.
+// decide.js, part of the image's bootstrap (illustrative). It never loads
+// the app tree and acts only on records that pass these checks.
 // state:  parsed .platform/state.json, or null if the file is absent
 // rt:     runtimeOf(buildId) for the running image
 // actual: { userData: bool, schema: { db: number|null } } with one entry
@@ -329,49 +330,95 @@ Three entry modes share the same two locks:
 const semver = require('semver');
 const own = (o, k) => o !== null && typeof o === 'object' && Object.hasOwn(o, k);
 const int = Number.isSafeInteger;
+const str = (v) => typeof v === 'string' && v !== '';
+const rel = (p) => str(p) && !p.startsWith('/') && !p.split('/').includes('..');
+// Contract: canonical SemVer without build metadata; numeric parts of 16+
+// digits are refused because semver compares them as JS numbers.
+const ver = (v) => str(v) && semver.valid(v) === v && !/\d{16}/.test(v);
+const STEPS = ['stopping', 'backed-up', 'migrated'];
 
-function validApp(app) {
-  if (!own(app, 'nodeMajors') || !own(app, 'schema')) return false;
-  const { nodeMajors: n, schema: s } = app;
-  return Array.isArray(n) && n.length > 0 && n.every(int) &&
+function validManifest(m) {
+  if (!own(m, 'version') || !own(m, 'nodeMajors') || !own(m, 'schema')) return false;
+  const { version, nodeMajors: n, schema: s } = m;
+  return ver(version) && Array.isArray(n) && n.length > 0 && n.every(int) &&
     s !== null && typeof s === 'object' && !Array.isArray(s) &&
     Object.values(s).every((r) => own(r, 'oldest') && own(r, 'current') &&
       int(r.oldest) && int(r.current) && r.oldest >= 0 && r.oldest <= r.current);
+}
+// ready and maintenance records describe the installed release; dbs lists
+// the databases that existed when that state was committed.
+const validInstalled = (s) => own(s, 'app') && validManifest(s.app) &&
+  rel(s.app.dir) && own(s.native, 'build') && str(s.native.build) &&
+  Array.isArray(s.dbs) && s.dbs.every((d) => own(s.app.schema, d));
+
+function validRecord(s) {
+  if (!own(s, 'phase')) return false;
+  const u = s.upgrade;
+  switch (s.phase) {
+    case 'ready': return validInstalled(s);
+    case 'maintenance': return validInstalled(s) && str(s.reason);
+    case 'installing': return str(s.install_id) && Array.isArray(s.owned) &&
+      s.owned.length > 0 && s.owned.every(rel);
+    case 'upgrading': return own(u, 'origin') && ['command', 'boot'].includes(u.origin) &&
+      STEPS.includes(u.step) && ver(u.from) && ver(u.candidate) && str(u.backup) &&
+      validInstalled(s.prev);
+    default: return false;
+  }
 }
 
 function nextAction(state, rt, actual) {
   if (state === null)
     return actual.userData ? ['maintenance', 'data without platform state']
                            : ['install'];
-  if (state.phase === 'maintenance') return ['maintenance', String(state.reason)];
+  if (!validRecord(state)) return ['maintenance', 'unreadable platform state'];
+  if (state.phase === 'maintenance') return ['maintenance', state.reason];
   if (state.phase === 'installing') return ['discard-and-install'];
   if (state.phase === 'upgrading') return ['recover'];
-  if (state.phase !== 'ready' || !validApp(state.app) || !own(state.native, 'build'))
-    return ['maintenance', 'unreadable platform state'];
-  if (typeof rt.build !== 'string' || rt.build === '')
-    return ['maintenance', 'image has no build identity'];
+  if (!str(rt.build)) return ['maintenance', 'image has no build identity'];
   const app = state.app;
   if (!app.nodeMajors.includes(rt.nodeMajor))
     return ['maintenance', `image Node ${rt.nodeMajor} is not supported`];
   if (state.native.build !== rt.build) return ['rebuild'];
-  // Every database in the manifest or on disk; one missing on disk counts as
-  // schema 0 (the release creates it). Decide only after checking them all.
-  let behind = false;
-  const dbs = new Set([...Object.keys(app.schema), ...Object.keys(actual.schema)]);
-  for (const db of dbs) {
-    if (!own(app.schema, db)) return ['maintenance', `${db}: unknown database`];
-    const r = app.schema[db], v = own(actual.schema, db) ? actual.schema[db] : 0;
-    if (!int(v)) return ['maintenance', `${db}: schema unreadable`];
-    if (v > r.current) return ['maintenance', `${db}: schema ${v} is too new`];
-    if (v < r.oldest) return ['maintenance', `${db}: schema ${v} is too old`];
-    if (v < r.current) behind = true;
-  }
+  const why = schemaProblem(app, state.dbs, actual);
+  if (why) return ['maintenance', why];
+  // Behind, or a database the release defines that was never created.
+  const behind = Object.keys(app.schema).some((db) =>
+    !state.dbs.includes(db) || actual.schema[db] < app.schema[db].current);
   return [behind ? 'migrate' : 'start'];
 }
 
-// build: an identity written into the image when it is built (the registry
-// digest is not visible inside the container). Any change triggers a rebuild;
-// the other fields are diagnostics. Node does not report the musl version.
+// Every recorded database must exist and be within the release's range;
+// nothing else may be on disk. A missing one is restored, never recreated.
+function schemaProblem(app, dbs, actual) {
+  for (const db of Object.keys(actual.schema))
+    if (!dbs.includes(db)) return `${db}: database not in the record`;
+  for (const db of dbs) {
+    if (!own(app.schema, db)) return `${db}: not supported by this release`;
+    if (!own(actual.schema, db)) return `${db}: missing, restore from backup`;
+    const v = actual.schema[db], r = app.schema[db];
+    if (!int(v)) return `${db}: schema unreadable`;
+    if (v > r.current) return `${db}: schema ${v} is too new`;
+    if (v < r.oldest) return `${db}: schema ${v} is too old`;
+  }
+  return null;
+}
+
+// Precondition for upgrade (online or offline). It checks the candidate,
+// not the installed release, which is never started during the upgrade.
+function upgradeProblem(state, rt, actual, cand) {
+  if (!validRecord(state)) return 'platform state is missing or unreadable: run repair';
+  if (!['ready', 'maintenance'].includes(state.phase))
+    return `phase ${state.phase} is open: run recover or repair first`;
+  if (!validManifest(cand)) return 'candidate manifest is invalid';
+  if (!cand.nodeMajors.includes(rt.nodeMajor))
+    return `candidate does not support Node ${rt.nodeMajor}`;
+  if (semver.compare(cand.version, state.app.version) <= 0)
+    return 'candidate is not newer than the installed release';
+  return schemaProblem(cand, state.dbs, actual);
+}
+
+// build: identity written into the image when it is built (5.9); any change
+// triggers a rebuild. The other fields are diagnostics.
 function runtimeOf(build) {
   const glibc = process.report.getReport().header.glibcVersionRuntime;
   return { build, nodeMajor: Number(process.versions.node.split('.')[0]),
@@ -380,33 +427,25 @@ function runtimeOf(build) {
     libc: glibc ? `glibc ${glibc}` : 'not glibc' };
 }
 
-// Upgrade order. Contract: canonical SemVer without build metadata; numeric
-// parts of 16+ digits are refused because semver compares them as JS numbers.
-function compareVersions(a, b) {
-  for (const v of [a, b])
-    if (typeof v !== 'string' || semver.valid(v) !== v || /\d{16}/.test(v))
-      throw new Error(`invalid version ${JSON.stringify(v)}`);
-  return semver.compare(a, b);
-}
-
-module.exports = { nextAction, runtimeOf, compareVersions };
+module.exports = { nextAction, upgradeProblem, runtimeOf };
 ```
 
 The rules this encodes:
 
-- **Validate, then decide.** A record whose manifest is not the expected shape (non-empty integer `nodeMajors`, integer `oldest` ≤ `current` per database) is a refusal, as is a missing record next to user data, an unparsable record, an image without a build identity, an unreadable schema, or a database on disk that the manifest does not list.
+- **Act only on validated records.** Each phase has its own checks (`validRecord`). Anything else, including a record that holds only a phase, is refused as unreadable: deleting "owned" paths or recovering from metadata that is not there would act on a guess. A missing record next to user data and an image without a build identity are refused too.
+- **Missing versus new is decided by the record, not by schema 0.** Every database in `dbs` must exist and be within the release's range; one that is missing is refused with "restore from backup", even if the manifest's oldest schema is 0. A database the manifest lists but `dbs` does not is new, and `migrate` creates it; a file in neither is refused. Any such problem in any database refuses the whole start, in any order; `migrate` is returned only when there is none.
 - **Order: phase, runtime, native modules, schema.** Native modules are rebuilt before any migration, because the migration code may load them (a SQLite binding, for instance). An image whose Node major the release does not list is refused, not "fixed," because the fix is a different image or an app upgrade.
-- **All databases, then one answer.** Every database is checked before anything is returned except a refusal: any database too new, too old or unreadable refuses the whole start, whatever order the databases are listed in; `migrate` is returned only when all are in range and at least one is behind.
 - **One step at a time, then re-check.** Each step commits its own state and the loop asks again from the top, so a start that finds both a new image and a pending migration runs `rebuild`, then `migrate`, then starts.
 - **Lock failure stops everything.** If `flock` on `state.lock` fails, or the lock file cannot be opened, the gate exits without calling the bootstrap and without starting services.
 - **Refusals and failures are different.** A refusal touches nothing and is recomputed on every start, so pulling the right image or restoring the right backup clears it. A failed step that changed data persists `phase=maintenance` (code 5), so a restart never repeats it (5.7). Only steps that touched no user data (first install, native rebuild) return the retry code 1.
-- **Versions** are compared by the upgrade command with npm's `semver` package, behind an explicit input contract: canonical SemVer strings without build metadata, and no numeric part of 16 or more digits, because `semver` compares numeric identifiers as JavaScript numbers (it reported `1.0.0-9007199254740992` and `1.0.0-9007199254740993` as equal). Anything else is refused. A candidate must compare greater than the installed version; equal means nothing to do; lower is the rollback command's job.
+- **Versions** follow an explicit contract wherever they are read: canonical SemVer without build metadata, and no numeric part of 16 or more digits, because npm's `semver` package compares numeric identifiers as JavaScript numbers (it reported `1.0.0-9007199254740992` and `1.0.0-9007199254740993` as equal). The upgrade precondition compares with `semver.compare`; a candidate must be strictly newer, and lower is the rollback command's job.
 
 Tested with both samples byte-identical to the text above, the script run by `dash`, and a stub bootstrap that creates real SQLite files. Every new case was also run against the previous revision of the samples as a negative control:
 
-- `nextAction`: 28 cases, including all 36 orderings of three databases where one is behind and one is too new, manifests with `{}` ranges, string or fractional numbers and `oldest` > `current`, unknown or `__proto__` databases, schemas of 2^53, and two image builds with identical Node, libc and OS fields. The new sample passes all; the previous one failed 12 of the 26 that apply to it, for example returning `migrate` for `{first: 1, second: 3}` and `start` for a `{}` range. The version comparison refuses `garbage`, `v1.2.3`, `1.2` and the 2^53 prerelease pair, and passes the SemVer 2.0.0 precedence chain ([SemVer](https://semver.org/spec/v2.0.0.html)); the previous hand-written comparator ranked `garbage` above `1.0.0` and each 2^53 prerelease above the other.
-- With `flock` failing on fd 9 only, the new script exited 4 without calling the bootstrap; the previous one called `next-action` and started the service. An offline `upgrade` on a volume in maintenance reached the upgrade command; the previous script held in maintenance.
-- Lock scope, first-start crash and retry, old volume, control-files-only volume, schema newer than the release, new image plus pending migration, crash in the middle of a boot migration, crash during the restore itself, and a corrupt record all behaved as described in 5.4–5.7.
+- `nextAction` and `upgradeProblem`: 33 new cases plus the 32 earlier ones (including all 36 orderings of three databases with one behind and one too new, and the [SemVer 2.0.0](https://semver.org/spec/v2.0.0.html) precedence chain). The previous revision acted on 12 malformed records, for example starting a release whose version was `garbage` and running `recover` on `{"phase":"upgrading"}`, and returned `migrate` for a recorded database missing from disk.
+- A boot migration killed at `step=stopping`, then two starts: both held in maintenance with the data untouched; the previous text returned to `ready`, and the first start migrated again.
+- Offline upgrades: a release supporting only Node 24 on a Node 26 image, upgraded to a candidate supporting both, committed and the next start ran; a volume in maintenance after a restored boot migration was upgraded to a fixed release; a volume in `upgrading` was refused with nothing changed. The previous text refused the first two. Killed before the recovery point, the upgrade returned to the old record and the next start held; killed after it, the next start restored, removed the database the migration had created, and held.
+- Lock scope, `flock` failing on fd 9 only, first-start crash and retry, old volume, schema newer than the release, new image plus pending migration, crash during the restore itself, and a corrupt record behaved as described in 5.4–5.7.
 
 ### 5.4 Locks and volume ownership
 
@@ -423,22 +462,20 @@ Whether `flock` behaves the same on every volume driver and network filesystem i
 A first start may download, build, create databases and seed configuration. To make every interruption recoverable without a human (inference, tested with the stub):
 
 1. **Recognise an empty volume.** Nothing outside `.platform/` and no state record. Anything else without a state record is refused (section 5.13).
-2. **Write the intent first.** `phase=installing` and the list of paths this install may create (for example `releases/`, `data/`, the default config file). Nothing else exists yet.
+2. **Write the intent first.** `phase=installing`, an install identifier and the list of paths this install may create (for example `releases/`, `data/`, the default config file). Nothing else exists yet.
 3. **Install the release into its own directory,** with `npm ci` and the integrity steps in 5.15. Re-runnable: the directory is discarded on retry.
 4. **Create and seed databases and configuration.** Re-runnable only by discarding and recreating them, which is safe because services have never run: nothing in them came from the user.
 5. **Write `phase=ready`** with the release directory, its manifest and the runtime record. This is the commit point.
 
 On the next start, `phase=installing` means "our own leftovers": the bootstrap deletes exactly the recorded paths and starts again from step 2. A volume with data and no record is never treated as leftovers. That one rule removes the conflict between retrying a failed first start and refusing an old volume: the record says which case it is.
 
-Two practical additions: a Docker `HEALTHCHECK` with a `--start-period` long enough for a first install on a slow network, and a documentation line that the first start needs network access to the package registry.
-
 ### 5.6 Upgrades and migrations: one recovery protocol
 
-The upgrade command runs in the same container as the services it replaces, which has no counterpart in the baked model. One protocol covers upgrades started by the command and migrations the boot gate finds pending (inference; the boot path was tested with the stub). The commit point is `step=backed-up`.
+The upgrade command runs in the same container as the services it replaces, which has no counterpart in the baked model. One protocol covers upgrades started by the command and migrations the boot gate finds pending (inference; boot migrations and offline upgrades tested with the stub). The commit point is `step=backed-up`.
 
-1. **Lock and check.** Take `state.lock` (the boot gate already holds it); re-read the record; require `phase=ready`; run the gate's checks. The candidate must compare greater than the installed version, list the image's Node major, and cover every database's actual schema.
+1. **Lock and check the candidate.** Take `state.lock` (the boot gate already holds it) and re-read the record. Accept `ready`, even on a volume the gate refuses, or persisted `maintenance`; refuse `installing` and `upgrading` with a pointer to `recover` or `repair`. The installed release is not started during an upgrade, so its boot checks are not run; `upgradeProblem` checks the candidate: valid manifest, the image's Node major listed, every recorded database's schema within its range, and a version strictly greater than the installed one, from maintenance too, since the same version would repeat the failure (damaged files are `repair`'s job). Offline, only the candidate's probe runs (step 7), so the old release never starts on an unsupported runtime; success commits `ready`, and the next start runs the normal gate.
 2. **Stage.** Install the candidate into its own release directory with the integrity steps in 5.15 and run its self-test without opening the live databases. On failure delete the directory and stop; nothing in use changed.
-3. **Record intent.** Write `phase=upgrading` with origin, versions, a new backup identifier and `step=stopping`.
+3. **Record intent.** Write `phase=upgrading` with origin, versions, a new backup identifier, `step=stopping` and the starting record as `prev`.
 4. **Stop every writer.** Stop all services and scheduled jobs through PM2 and wait until their processes have exited, not just been signalled. `pm2-runtime` must run with `--no-auto-exit`, or it ends the container once no app is online (5.8). The upgrade command must not itself be a descendant of any service it stops: PM2's `treekill` option defaults to true, so stopping an app also kills its child processes ([PM2 schema.json](https://github.com/Unitech/pm2/blob/master/lib/API/schema.json)). *Inference:* when the agent starts its own upgrade, it should hand off to a process outside the services' process trees (for example `docker exec … platform upgrade`, or a double fork that leaves the upgrader reparented to the init process) and only then report that the upgrade has begun.
 5. **Take one recovery point.** Copy every database with the backup API or `VACUUM INTO` and copy the configuration files; the previous release directory stays where it is. Write a backup manifest (files, sizes, hashes, versions), `fsync` every file and the backup directory, and only then write `step=backed-up`. From here a restore can be repeated as often as needed, including after a power loss during the restore.
 6. **Switch and migrate.** Run the candidate's migration command with no services running; then write the candidate's directory into the record with `step=migrated`.
@@ -447,14 +484,14 @@ The upgrade command runs in the same container as the services it replaces, whic
 
 Failure paths, split at the commit point:
 
-- **Before `step=backed-up`** there is no complete recovery point and no data has changed. An online upgrade restarts the previous services and writes `phase=ready` for the previous version with the failure noted; nothing is restored.
-- **From `step=backed-up` on,** the recovery point is restored (databases, configuration, previous release directory in the record). An online upgrade whose command is still running then writes `phase=ready` for the previous version and restarts its services, which ran on exactly this data before.
-- **Crash or container stop during the protocol:** the next boot finds `phase=upgrading` and runs `recover`: before the commit point it returns to the previous `ready` state; after it, it restores and persists `phase=maintenance`. An interrupted upgrade is never retried automatically; the operator decides once.
-- **A migration found pending at boot** runs steps 3, 5, 6 and 8 under the gate's lock, without staging or probe workload. If it fails at any step, the bootstrap restores (if past the commit point) and persists `phase=maintenance`; it never writes `ready`, because the previous release could not start on this data either, and the next boot would only migrate again.
+- **Before `step=backed-up`** no data has changed and there is no complete recovery point, so nothing is restored. An upgrade command discards the staged candidate and returns to `prev`: online, the previous services restart, since they ran on exactly this data; offline, the next start runs the gate on `prev`. A boot migration persists `phase=maintenance` from `prev` instead, because the next boot would only migrate again.
+- **From `step=backed-up` on,** both restore the recovery point (databases and configuration, deleting any database not in `prev`'s `dbs`, previous release directory in the record) and persist `phase=maintenance`.
+- **Crash or container stop during the protocol:** the next boot finds `phase=upgrading` and runs `recover`, which applies the same two rules by origin and step. An interrupted transaction is never retried automatically; the operator decides once.
+- **A migration found pending at boot** runs steps 3, 5, 6 and 8 under the gate's lock, without staging or probe workload. It never writes `ready` after a failure, because the previous release could not start on this data either.
 - **A crash after commit** (the new version passes the probe, then fails in normal work) is outside the transaction. If only a PM2 child crashes, the container stays up; the health check reports it and alerts, and a person decides whether to roll back. Nothing counts restarts automatically.
 - **Rollback** is the same protocol in reverse, run on request: first check that the previous release directory, or a rebuild of it, matches the current image build (5.9); only then stop writers, restore the kept recovery point and commit `ready` for the previous version. Data written since the upgrade is lost, and the command should say so before it starts.
 
-OpenClaw's documentation is the closest published counterpart: backups before schemas advance, reuse of a completed backup group on retry under stated conditions, a distinct exit code and a repair command ([OpenClaw docs](https://docs.openclaw.ai/install/docker)). Home Assistant's Supervisor rolls back when an update "fails to start" ([Supervisor docs](https://contributors.home-assistant.io/os/supervisor/)). Nextcloud's pre- and post-upgrade hooks are a model for letting third-party components act around the transaction ([README](https://raw.githubusercontent.com/nextcloud/docker/master/README.md)).
+OpenClaw's documentation is the closest published counterpart (section 4.4). Home Assistant's Supervisor rolls back when an update "fails to start" ([Supervisor docs](https://contributors.home-assistant.io/os/supervisor/)). Nextcloud's pre- and post-upgrade hooks are a model for letting third-party components act around the transaction ([README](https://raw.githubusercontent.com/nextcloud/docker/master/README.md)).
 
 ### 5.7 Restart policy, maintenance state and health checks
 
@@ -531,7 +568,7 @@ What users need to know (documentation, not mechanism):
 - How to see the current state: image digest, Node version and runtime record, app version, phase. Support requests need one status command whose output is pasted into issues.
 - When a pull and recreate is required: Node major changes, Debian release changes, or the Node security patches discussed above.
 
-pingtxt's change is a small, working precedent for telling users: for agents that cannot update themselves, the hub's message now says "pull the latest image (it keeps updates in /data) or update the image yourself" ([pingtxt PR 44](https://github.com/federico-it/pingtxt/pull/44)). Discourse's UI does something similar when the base image is too old, according to the forum thread I opened (section 3.7).
+pingtxt's change is a small, working precedent for telling users: for agents that cannot update themselves, the hub's message now says "pull the latest image (it keeps updates in /data) or update the image yourself" ([pingtxt PR 44](https://github.com/federico-it/pingtxt/pull/44)).
 
 ### 5.13 Handling users on the older baked images
 
@@ -584,7 +621,7 @@ The opposite failure is documented in two small projects. A pull request to Agen
 ### 6.4 Agent-specific considerations
 
 1. **The home directory is the product.** Memory, skills, history and credentials are the accumulated value; the application is replaceable. Hermes calls `/opt/data` the single source of truth; OpenClaw says back up state before upgrading and not to delete state or lock files to get around errors. A single home volume makes the same statement structurally. Protect it first: a recovery point before every upgrade, a documented restore, and no automatic step that can destroy it. (`docker compose down -v` deletes the volume, as both community OpenClaw READMEs warn.)
-2. **The upgrader is the thing being upgraded.** An upgrade the agent starts itself must run outside the agent's own process tree, or step 4 kills it. Then stage, stop writers, back up, switch, migrate, probe, commit, and keep the previous release (5.6).
+2. **The upgrader is the thing being upgraded.** An upgrade the agent starts itself must run outside the agent's own process tree, or step 4 of 5.6 kills it.
 3. **Writable code is a trust boundary.** Hermes makes its application tree root-owned and read-only and confines self-improvement to skills, memory, plugins and config. A runtime-only model needs the tree writable by whoever runs the upgrade. *Inference:* if the agent and the upgrader run as the same user, anything that can make the agent run commands can change its own code and state record, and the change survives container recreation. The effective fix is a different identity: the upgrader owns the release directories, the agent's services can read but not write them. A start-time integrity check helps only with a reference the agent cannot write (5.15). In a baked image, recreation resets the code; here it does not.
 4. **Agents are stateful during upgrades.** Open sessions, scheduled jobs and in-flight tool calls exist. *Inference:* connections such as WebSocket sessions drop when services stop or the container is recreated. Drain or checkpoint work before step 4 of 5.6 and make scheduled jobs tolerate a missed window, in line with twelve-factor's guidance on robustness against sudden death ([Disposability](https://12factor.net/disposability)).
 5. **Several components share one home.** With a component installer, the state record (or a manifest next to it) should list component versions and their schema ranges too, and the recovery point should cover their databases.
@@ -593,61 +630,50 @@ The opposite failure is documented in two small projects. A pull request to Agen
 
 ## 7. Checklist
 
-A concrete, ordered checklist for the runtime-only model. Items marked "optional" are new mechanisms worth weighing against their cost.
+An ordered checklist for the runtime-only model; section references hold the detail. Items marked "optional" are new mechanisms to weigh against their cost.
 
 **Image**
-- [ ] Node pinned to a major (24.x); Debian or Alpine release stated in the Dockerfile.
-- [ ] Platform bootstrap shipped in the image; it never loads the app tree.
-- [ ] `tini`, `flock`, CA certificates and the bootstrap's dependencies installed; non-root user with a fixed UID.
-- [ ] Build identity written into the image and printed at start.
-- [ ] `ENTRYPOINT` in exec form with Tini; `HEALTHCHECK` with a start period that covers first install and migration.
+- [ ] Node pinned to a major; Debian or Alpine release stated (5.1).
+- [ ] Bootstrap in the image, never loading the app tree; `tini`, `flock`, CA certificates; fixed non-root UID.
+- [ ] Build identity written in and printed at start; exec-form `ENTRYPOINT`; `HEALTHCHECK` start period covering first install.
 
 **State and boot gate**
-- [ ] Control files in `.platform/`; a volume with only `.platform/` counts as empty.
-- [ ] State record written atomically; schema always read from the databases.
-- [ ] `owner.lock` held for the container's lifetime; a second container exits.
-- [ ] `state.lock` failure stops the gate before any check; the lock is released before `exec`.
-- [ ] Manifest validated; all databases checked before `migrate` or `start`; unknown, unreadable or out-of-range data refused.
-- [ ] Offline and online `upgrade`, `repair`, `resume`, `rollback` take both locks and skip the gate.
+- [ ] Control files in `.platform/`; record written atomically; schema read from the databases (5.2).
+- [ ] `owner.lock` for the container's lifetime; `state.lock` failure stops the gate; released before `exec` (5.4).
+- [ ] Records validated per phase; versions under a stated contract; `dbs` recorded at commit; missing, unknown, unreadable or out-of-range data refused before `migrate` or `start` (5.3).
+- [ ] Offline and online commands take both locks and skip the gate.
 
 **First start**
-- [ ] Install intent and owned paths recorded before anything is created; leftovers of an interrupted install discarded, nothing else ever deleted.
-- [ ] Retry only for steps that changed no user data.
+- [ ] Install identifier and owned paths recorded first; only those leftovers discarded; retry only for steps that changed no user data (5.5).
 
 **Upgrade and migration**
-- [ ] Candidate compared with `semver` behind a stated input contract; equal is a no-op, lower is refused.
-- [ ] Candidate staged and verified beside the current release; upgrader outside the services' process tree.
-- [ ] All writers stopped; recovery point written and `fsync`'d completely before `step=backed-up`.
-- [ ] Migration, then a probe that accepts no normal work, probe stopped, then commit and start.
-- [ ] Before the commit point: previous version restarted, nothing restored. After it: restore. Crash: restore and persist maintenance. Boot migration failure: never `ready`.
-- [ ] Rollback checks the previous release against the current image before replacing data, and states what data it discards.
+- [ ] Precondition checks the candidate: `ready` or `maintenance` accepted, open transactions refused, strictly newer (5.6).
+- [ ] Candidate staged; upgrader outside the services' process tree; all writers stopped; recovery point `fsync`'d before `step=backed-up`.
+- [ ] Migration, probe without normal work, commit, start.
+- [ ] Before the commit point nothing is restored (an upgrade returns to `prev`, a boot migration persists maintenance); after it, restore, then maintenance.
+- [ ] Rollback checks the previous release against the current image and states what data it discards.
 
 **Runtime and supervision**
-- [ ] PID 1 is an init; `pm2-runtime --no-auto-exit` in the foreground.
-- [ ] Service graceful-stop time is less than PM2's `kill_timeout`, which is less than Docker's stop timeout.
-- [ ] Maintenance holds the container up; `repair`/`resume` change state under the lock, then `docker restart`.
-- [ ] Health command reads phase, PM2 status and restart counts, and database access; it alerts, and a person decides on rollback.
-- [ ] Native modules rebuilt into a copy whenever the image build identity changes; allowlisted scripts only.
+- [ ] Init as PID 1; `pm2-runtime --no-auto-exit`; stop time within `kill_timeout`, within Docker's stop timeout (5.8).
+- [ ] Maintenance holds the container up; `repair`/`resume` under the lock, then `docker restart` (5.7).
+- [ ] Health command reads phase, PM2 status, restart counts and database access; a person decides on rollback.
+- [ ] Native modules rebuilt into a copy on every build-identity change; allowlisted scripts only (5.9).
 
 **Volume**
-- [ ] One named volume for the home directory; layout documented (control files, data, app, cache).
-- [ ] Backups taken with the container stopped or by the platform's own backup command.
-- [ ] Caches in a known subdirectory that can be deleted.
-- [ ] No files that the platform depends on exist only in the image's home directory.
-- [ ] Backup and restore instructions tested on a fresh volume.
+- [ ] One named home volume with a documented layout; caches in a deletable subdirectory (5.10).
+- [ ] Backups with the container stopped or by the platform's command; restore tested on a fresh volume.
+- [ ] Nothing the platform needs exists only in the image's home directory.
 
 **Release and security**
-- [ ] Release checklist step: has the pinned Node line had a security release since the last image publish? If yes, rebuild so that the new Node is actually picked up (tag, digest or Node layer, see 5.11) and check `node --version` in the built image.
-- [ ] Upgrade command warns when the container's Node is older than the platform's recommended version (optional).
-- [ ] Digest of every published `latest` recorded in release notes, with the registry's retention of untagged manifests checked.
-- [ ] `npm ci --ignore-scripts`, `npm audit signatures`, then allowlisted install scripts.
-- [ ] Status command prints image build identity, Node version, app version, phase and lockfile hash.
-- [ ] Agent services run as a user that cannot write the app tree (optional, see 6.4).
+- [ ] Per release: has the pinned Node line had a security release since the last publish? If so, rebuild so the new Node is picked up and check `node --version` in the image (5.11).
+- [ ] Published digests in release notes; registry retention of untagged manifests checked (5.14).
+- [ ] `npm ci --ignore-scripts`, `npm audit signatures`, then allowlisted install scripts (5.15).
+- [ ] Status command prints build identity, Node version, app version and phase.
+- [ ] Optional: stale-Node warning in the upgrade command; agent services unable to write the app tree (6.4).
 
 **Users**
-- [ ] README says first: this image is runtime-only; first start needs network access; the app upgrades inside the container; a pull only changes the runtime after the container is recreated with the same volume.
-- [ ] Documented manual path for users on older baked images; an old volume is refused, not migrated.
-- [ ] Support position stated (no automatic migration).
+- [ ] README first: runtime-only image, first start needs network, the app upgrades inside the container, a pull takes effect only after recreating with the same volume.
+- [ ] Manual path and support position for older baked images; their volumes are refused, not migrated (5.13).
 
 ## 8. Comparison: Baked vs Runtime-Only (and the Hybrid)
 
@@ -683,11 +709,8 @@ A concrete, ordered checklist for the runtime-only model. Items marked "optional
 
 **Hybrid (for example Nextcloud, Discourse)**
 - **Upgrade unit:** both, with a coupling rule.
-- **Reproducibility:** mixed.
 - **Rollback:** image plus state restore.
 - **Registry needed for upgrades:** both.
-- **Container runtime access needed to upgrade:** partly.
-- **Same upgrade path as non-container users:** partly.
 - **Security patching:** rebuild the image; a web updater for the app.
 - **Code integrity after compromise:** persists in the volume.
 - **Typical failure:** an old image blocks the in-app upgrade.
