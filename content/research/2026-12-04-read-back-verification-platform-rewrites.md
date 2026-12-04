@@ -1,24 +1,24 @@
 ---
 date: "2026-12-04"
 title: "What I Sent Is Not What I Read Back: Verifying Structured Messages When the Platform Rewrites Your Payload"
-description: "Lark/Feishu, Slack, Telegram, Teams and GitHub all return a message that differs from the one you posted. This article uses their documentation, JSON canonicalization (RFC 8785) and the idempotency literature (Stripe, AWS, the IETF draft) to design a read-back check for agents: exact comparison on the sent side, a few semantic invariants on the read side, a clear line between an API receipt and a visible result, and a write-ahead marker so that an ambiguous send never turns into a blind resend."
+description: "Lark/Feishu, Slack and Telegram document that the message you read back can differ from the one you posted; Teams documents cards that are accepted but not fully shown. This article uses their documentation, JSON canonicalization (RFC 8785) and the idempotency literature (Stripe, AWS, the IETF draft) to design a read-back check for agents: exact comparison on the sent side, a few semantic invariants on the read side, a clear line between an API receipt and a visible result, and a write-ahead marker, claimed exclusively, so that an ambiguous send never turns into a blind resend."
 tags: ["research", "ai-agents", "messaging", "idempotency", "verification", "lark", "slack", "adaptive-cards", "reliability", "context-engineering"]
 ---
 
 ## Executive Summary
 
-An agent sends a structured message: a Lark/Feishu Card 2.0, a Slack Block Kit message, a Teams Adaptive Card, a Telegram message with entities, a GitHub comment in markdown. The platform answers with a success receipt and a message id. Being careful, the agent then reads the message back to check that "what I sent is what landed". The two copies are not identical. In the case that prompted this article, a daily digest card sent by a scheduled script came back with about 62 structural differences from the JSON that was sent: added `element_id`s, default layout fields filled in, padding expanded, backslashes un-escaped in markdown, a button's `behaviors.open_url.default_url` returned as `url`. Every one of them was platform normalization, and the visible text was equal once normalized. A byte or hash comparison would have raised a failure on every run, and a failure that always fires teaches everyone to ignore it.
+An agent sends a structured message: a Lark/Feishu Card 2.0, a Slack Block Kit message, a Teams Adaptive Card, a Telegram message with entities, a GitHub comment in markdown. The platform answers with a success receipt and a message id. Being careful, the agent then reads the message back to check that "what I sent is what landed". Often the two copies are not identical. In the case that prompted this article, a daily digest card sent by a scheduled script came back with about 62 structural differences from the JSON that was sent: added `element_id`s, default layout fields filled in, padding expanded, backslashes un-escaped in markdown, a button's `behaviors.open_url.default_url` returned as `url`. Every one of them was platform normalization, and the visible text was equal once normalized. A byte or hash comparison would have raised a failure on every run, and a failure that always fires teaches everyone to ignore it.
 
 The question is what "landed correctly" should mean when the copy you read is not the copy you sent. The main findings:
 
 - **The platforms document that read-back is not identical, and some say so in plain words.** Feishu's message-content page says that by default the received card structure "does not match" the card JSON that was sent, and offers a `card_msg_content_type` parameter on two endpoints to return the original card JSON instead. Slack says the message returned by `chat.postMessage` "may differ from the provided arguments as our servers sanitize links, attachments, and other properties" and that "your message may mutate". Telegram returns `login_url` buttons "as ordinary `url` buttons". Slack generates a `block_id` when you omit one, the twin of an added `element_id`. These are not bugs to work around; they are the contract.
-- **Split the question into three comparisons, each with its own rule.** (1) *Sent payload against intended payload*: both are under your control, so compare them exactly, after canonicalizing the JSON (RFC 8785 is the standard recipe). This catches your own templating, serialization and truncation bugs, and it is the one place a hash is the right tool. (2) *Read-back against intended payload*: the platform is in the loop, so check a short list of invariants instead of a full diff: right destination, right message type, not deleted, title present, every intended link present, intended visible text present after normalization, the last paragraph present. (3) *Rendered result*: no API read-back proves what a user's client shows. Documentation for Teams and Lark describes cases where a successful card is partly or not rendered. Treat read-back as evidence about the stored message, not about the screen.
-- **A hash of the read-back fails twice.** It fails loudly on normalization noise, and an allowlist of "ignorable paths" built to quiet it can fail silently: if `url` is on the ignore list because the button URL moved, a lost link passes. Invariants are cheaper to explain, cheaper to keep right, and name what the message is *for*.
+- **Split the question into three comparisons, each with its own rule.** (1) *Sent payload against intended payload*: both are under your control, so compare them exactly, after canonicalizing the JSON (RFC 8785 is the standard recipe). This catches what your own code changes after the intended payload is built (a dropped field, a trimmed paragraph, a serialization bug), and it is the one place a hash is the right tool. It cannot catch a mistake already inside the intended payload. (2) *Read-back against intended payload*: the platform is in the loop, so check a short list of invariants instead of a full diff: the same message id, right destination, right message type, not deleted, title present, every intended link present as a click target, every intended visible text element present after normalization, the last element present. (3) *Rendered result*: no API read-back proves what a user's client shows. Documentation for Teams and Lark describes cases where a successful card is partly or not rendered. Treat read-back as evidence about the stored message, not about the screen.
+- **A hash of the read-back fails twice.** It fails loudly on normalization noise, and an allowlist of "ignorable paths" built to quiet it can fail silently: if `url` is on the ignore list because the button URL moved, a lost link passes. Invariants are cheaper to explain, cheaper to keep right, and name what the message is *for*. They still have to be written with care: a loose "does the URL string occur anywhere" check passes a link that survives only in a hidden field or as the prefix of a different URL.
 - **An ambiguous send is not a failed send.** A call can succeed on the server and lose the reply; Stripe's idempotency article describes exactly this, and the AWS Builders' Library says of a timed-out provisioning call that "it's not clear whether the singleton workload is running or not." The rule that follows: a failed *read-back* never triggers a *send*. Only a definite failure (a documented error that says nothing was created) permits a resend, and an ambiguous one is reconciled by looking, not by repeating.
-- **Platform idempotency support is uneven, so the script needs its own.** Lark's send-message API takes a `uuid` (at most 50 characters) and says requests with the same uuid send at most one message within one hour. Slack's `chat.postMessage` documents no idempotency key, and warns that after `internal_error` or `fatal_error` "it's possible some aspect of the operation succeeded". Telegram's `sendMessage` documents none either. A write-ahead marker file, written before the send and updated with the message id after it, gives every platform the same safety.
+- **Platform idempotency support is uneven, so the script needs its own.** Lark's send-message API takes a `uuid` (at most 50 characters) and says requests with the same uuid can successfully send at most one message within one hour. Slack's `chat.postMessage` documents no idempotency key, and warns that after `internal_error` or `fatal_error` "it's possible some aspect of the operation succeeded". Telegram's `sendMessage` documents none either. A write-ahead marker file, claimed with an atomic create-if-absent before the send and updated with the message id after it, gives every platform the same safety. Writing it with an ordinary rename is not enough: two runs that both see no marker can both rename theirs into place and both send.
 - **Record the message id and the check results as evidence.** The marker is what answers "did today's digest go out, and was it right?" without asking the platform again, and it makes later re-verification (was it edited? deleted?) possible. The message id is the only durable handle on what the platform stored.
 
-A note on evidence: every URL under Sources was fetched in this session, and passages in quotation marks were taken from those fetched pages (the Feishu quotations are my translations from the Chinese pages; where I give the original words I say so). The API behaviours described here are those the documentation states. I made no live calls to any platform for this article; the 62-difference observation comes from our own daily card script and I did not re-run it. The one thing I executed was a small code sketch (section 3.3), run on synthetic data that I wrote to exercise the checks, not on platform output. Everything I could not verify is listed in section 8, and the design recommendations are my own reasoning from the sources.
+A note on evidence: every URL under Sources was fetched in this session, and passages in quotation marks were taken from those fetched pages (the Feishu quotations are my translations from the Chinese pages; where I give the original words I say so). The API behaviours described here are those the documentation states. I made no live calls to any platform for this article; the 62-difference observation comes from our own daily card script and I did not re-run it. The things I executed were a small code sketch (section 3.3), run on synthetic data that I wrote to exercise the checks, not on platform output, and a two-caller exclusive-create check in a temporary directory (section 4.3). Everything I could not verify is listed in section 8, and the design recommendations are my own reasoning from the sources.
 
 Companion articles: *Wake the Model Only When Something Needs Judgment* (2026-12-01) argues that silence must be earned; this article applies the same rule to a verifier that must not be silent when it should speak, and not noisy when nothing is wrong.
 
@@ -38,7 +38,7 @@ Two assumptions are worth stating. First, the sender is a script run by an agent
 
 ### 2.1 Lark / Feishu
 
-The Get-message API returns a message object with `message_id`, `msg_type`, `create_time`, `update_time`, `deleted`, `updated`, `chat_id`, `sender` and `body.content`, where `body.content` is "a JSON structure serialized to a string" whose shape depends on `msg_type` [1][2]. The `deleted` field is described as whether the message was recalled or deleted, and for a recalled message `content` has no value [2]. The send-message page says `deleted` in the send response is always false [4].
+The Get-message API returns a message object with `message_id`, `msg_type`, `create_time`, `update_time`, `deleted`, `updated`, `chat_id`, `sender` and `body.content`, where `body.content` is "a string after the serialization of the JSON structure" whose shape depends on `msg_type` [1][2]. The `deleted` field is described as whether the message was recalled or deleted, and for a recalled message `content` has no value [2]. The send-message page says `deleted` in the send response is always false [4].
 
 For cards, the Feishu pages say this explicitly. On the received-content page, a warning states that by default "the card structure received does not match the card JSON structure at send time" (接收到的卡片结构与实际发送时的卡片 JSON 结构不一致) [3]. The Get-message page says that when the parameter is omitted the card structure follows the received-content format and that returning the original card JSON from send time is not supported; with `card_msg_content_type=user_card_content` it returns the original card JSON as sent [2]. The same page says the `schema` field tells you whether a returned card is 1.0 or 2.0, and warns to write compatible code if the way you pass this parameter ever changes [2]. The received-content page lists the same option on the chat-history listing endpoint [3]. The default converted structure, in that page's example, is a flat `title` plus `elements` as an array of rows [3]. That is a different shape from Card JSON 2.0.
 
@@ -46,11 +46,11 @@ Three further documented facts bear on the 62 differences.
 
 - `element_id` is a Card JSON 2.0 property that identifies a component so that component-update and streaming APIs can address it. It must be unique within a card, use letters, digits and underscores, start with a letter and be at most 20 characters [5]. The page I read describes it as developer-defined and does not say the platform generates one when you omit it. My team's observation that read-back carried `element_id`s the sent JSON lacked is therefore an observation, not something I can cite (section 8).
 - The 2.0 structure page lists defaults: for example `schema` defaults to 1.0, header `padding` is "12px", body `direction` is "vertical", component `margin` is "0" [5]. That is consistent with "default layout fields filled in", but I did not match the observed fields to this list one by one.
-- For a 2.0 button, link behaviour lives in `behaviors` with an `open_url` entry holding `default_url` (the fallback) and optional platform-specific URLs [6]. A top-level `url` does not appear in that page's 2.0 field table, though the page's own sample still uses one [6]. So "button URL moved" crosses a documented boundary, but that the default read-back puts it back as `url` is, again, observation.
+- For a 2.0 button, link behaviour lives in `behaviors` with an `open_url` entry holding `default_url` (the fallback) and optional platform-specific URLs [6]. A top-level `url` does not appear in that page's 2.0 field table, though the page's own sample still shows one under a "Historical attributes" comment [6]. So "button URL moved" crosses a documented boundary, but that the default read-back puts it back as `url` is, again, observation.
 
-One more detail for verifiers: the `msg_type` value for a card. The English Get-message page lists `interactive` in the field description but shows `"msg_type": "card"` in its response example [1]. This may be a documentation inconsistency. The practical lesson is to pin the value you have actually observed for your own sends, and to treat a change in it as a signal, not to trust either page.
+One more detail for verifiers: the `msg_type` value for a card. The English Get-message page lists `interactive` in the field description but shows `"msg_type": "card"` in its response example [1]. This may be a documentation inconsistency, and it does not show that the API may return either value. The practical lesson is to make the expected value part of each adapter's configuration, set from what your own sends actually return, and to treat any other value as a failed check rather than to accept both.
 
-Finally, the send-message page documents `uuid`: "requests holding the same uuid send at most one message within 1 hour", with a maximum length of 50 characters [4]. It adds that when sending different message content, the uuid must change on each request [4]. Request bodies for cards and rich text are limited to 30 KB, and the `content` string must be properly escaped JSON [4]. Section 4 uses the uuid.
+Finally, the send-message page documents `uuid`: "Requests with the same uuid can successfully send at most one message within 1 hour", with a maximum length of 50 characters [4]. It adds that when sending different message content, the uuid must change on each request [4]. Request bodies for cards and rich text are limited to 30 KB, and the `content` string must be properly escaped JSON [4]. Section 4 uses the uuid.
 
 ### 2.2 Slack
 
@@ -78,15 +78,13 @@ For issue comments, the REST API returns `body` (raw markdown), `body_text` and 
 
 ### 2.6 What the platforms have in common
 
-| Platform | Read-back can differ from what you sent | Raw/original option | Idempotency on send (as documented) |
-|---|---|---|---|
-| Lark / Feishu | Card structure differs by default [3] | `card_msg_content_type=user_card_content` on Get message and list chat history [2][3] | `uuid`, one message per uuid per hour [4] |
-| Slack | Message "may mutate"; `text` and `block_id` may be generated [7][8] | Not documented on the pages I read | None documented; partial success possible after `internal_error` [7] |
-| Telegram | Markup becomes text plus entities; `login_url` becomes `url` [10] | The returned `Message` is the only copy; no get-by-id found | None documented |
-| Teams | Not documented on the pages I read; some cards are split, truncated or not shown [11] | Not established | Not established |
-| GitHub | `body` raw markdown, rendered form separate [14] | Media types select raw, text, HTML [14] | Not established; serial requests advised [21] |
+- **Lark / Feishu.** Read-back: the card structure differs by default [3]. Original option: `card_msg_content_type=user_card_content` on Get message and list chat history [2][3]. Idempotency on send: `uuid`, at most one successfully sent message per uuid per hour [4].
+- **Slack.** Read-back: the message "may mutate"; `text` and `block_id` may be generated [7][8]. Original option: not documented on the pages I read. Idempotency on send: none documented; partial success possible after `internal_error` [7].
+- **Telegram.** Read-back: markup becomes text plus entities; `login_url` becomes `url` [10]. Original option: the returned `Message` is the only copy; no get-by-id found. Idempotency on send: none documented.
+- **Teams.** Read-back: how a stored card differs is not documented on the pages I read; what is documented is that some cards are split, truncated or not shown in the client [11]. Original option and idempotency: not established.
+- **GitHub.** Read-back: `body` is the raw markdown, and the rendered form is a separate representation [14]; I found no statement that the stored body is rewritten. Original option: media types select raw, text or HTML [14]. Idempotency on send: not established; serial requests advised [21].
 
-The pattern is that the structure of the stored message is the platform's, not yours. Where there is an "original JSON" mode, use it, but note what the Feishu page promises: the original card JSON "as sent" [2]. It does not say byte-identical, and in our own case it was not: the 62-difference read-back described in section 1 was taken in that mode (a single observation, not a documented guarantee either way). It would be a mistake to build the check on that promise alone, since a verifier that depends on the platform's raw mode breaks the day the mode, its default or its meaning changes, which Feishu's own warning anticipates [2].
+The pattern, for the three platforms that document it, is that the structure of the stored message is the platform's, not yours. Where there is an "original JSON" mode, use it, but note what the Feishu page promises: the original card JSON "as sent" [2]. It does not say byte-identical, and in our own case it was not: the 62-difference read-back described in section 1 was taken in that mode (a single observation, not a documented guarantee either way). It would be a mistake to build the check on that promise alone, since a verifier that depends on the platform's raw mode breaks the day the mode, its default or its meaning changes, which Feishu's own warning anticipates [2].
 
 ## 3. Three comparisons, three rules
 
@@ -99,9 +97,9 @@ Serialization makes byte comparison brittle for reasons that have nothing to do 
 Two practical points follow.
 
 1. **Parse the inner JSON before comparing.** In Lark the card goes in `content` as a JSON *string* that must be escaped [4], and Teams' attachment `content` is a string too [13]. Two correct serializations of the same card are different strings. Canonicalize the parsed object, not the wrapper string.
-2. **The canonical digest does a second job.** It is the fingerprint of the intent. The IETF Idempotency-Key draft says a resource "MAY compute a fingerprint of the request payload and store it together with the idempotency key" and treats a reused key with a different fingerprint as an error [19]. AWS stores the original parameters for the same reason [18]. A marker that stores `sha256(JCS(intended))` can tell "same intent, already sent" from "different intent under the same day key", which should stop a script rather than silently skip.
+2. **The canonical digest does a second job.** It is the fingerprint of the intent. The IETF Idempotency-Key draft says a resource "MAY compute a fingerprint of the request payload and store it together with the idempotency key", and a resource that detects a key reused with a different payload should answer with an error [19]. AWS stores the original parameters for the same reason [18]. A marker that stores `sha256(JCS(intended))` can tell "same intent, already sent" from "different intent under the same day key", which should stop a script rather than silently skip.
 
-What this comparison cannot tell you is anything about the platform. It does, however, catch the class of bug that is wholly yours: a template variable left empty, a field dropped by a helper, a trimmed paragraph, a card built from yesterday's data. Those are the more common failures in agent-driven sending, and they happen *before* the platform sees anything.
+What this comparison cannot tell you is anything about the platform. It does catch part of the class of bug that is wholly yours: whatever changes between the intended payload and the wire, such as a field dropped by a helper, a paragraph cut by a size trimmer, or escaping mangled by a templating layer that runs after the payload is built. It does not catch a mistake that is already in the intended payload. If the intended card itself has an empty variable or yesterday's data, the sent card carries the same mistake and the two digests match. Those mistakes need checks on the intended payload before it is sent (required fields non-empty, the data's date is today), which are ordinary input validation and outside this article.
 
 ### 3.2 Why a raw hash of the read-back fails
 
@@ -118,58 +116,77 @@ AWS makes the related point from the server's side. Its idempotency design aims 
 
 An invariant is a statement that must be true of the stored message for the send to have achieved its purpose, written so that platform normalization cannot change its truth. The five checks in the existing script already have that form. A fuller set for a digest card:
 
-| Invariant | What it protects against | Normalization it must tolerate |
-|---|---|---|
-| `message_id` equals the id in the send receipt | Reading back a different message | None |
-| `chat_id` equals the intended chat | Wrong destination | None |
-| `msg_type` equals the type observed for your sends (`interactive`) | Card degraded to text, or a different type | Pin what you observe; docs disagree (section 2.1) |
-| `deleted` is false (and, where available, `updated` is as expected) | Message recalled, or edited by someone else | None |
-| Sender is the bot | Reading something else | Id type varies by platform |
-| Title text present | Header lost or empty | Header structure and padding |
-| Every intended link present *somewhere* | Lost or rewritten links | URL moved to another field: search for the URL string, not the path |
-| Every intended visible string present after normalization | Dropped sections, empty variables | Added ids, defaults, un-escaped markdown, whitespace |
-| The last intended paragraph present | Truncation (size limits, Slack's `message_truncated` warning) | The same |
-| Element count not below the intended count | A section or button silently dropped | Extra platform-added elements are allowed |
+- **Both ids present and equal.** The `message_id` in the read-back is a non-empty string equal to the one in the send receipt. Protects against reading back a different message, and against a caller that lost the id on both sides (`undefined === undefined` must not pass). Tolerates nothing.
+- **Right destination.** `chat_id` equals the intended chat. Tolerates nothing.
+- **Right type.** `msg_type` equals the value configured for this adapter (`interactive` for our Lark cards). Protects against a card degraded to text. The docs disagree (section 2.1), so the value comes from configuration set from your own observed sends, not from either page.
+- **Not deleted.** `deleted` is exactly false (and, where available, `updated` is as expected). Protects against a recalled message, or one edited by someone else. A missing field counts as unknown, not as false.
+- **Sender is the bot.** Protects against reading something else. The id type varies by platform.
+- **Title present.** The intended title is one of the visible text values in the header. Tolerates header structure and padding.
+- **Every intended link present as a click target.** Each intended URL, compared whole, is the target of a button in the read-back. Protects against lost or rewritten links. Tolerates the URL moving between the fields the card format defines for a button's target.
+- **Every intended visible text element present.** Each intended text element, after normalization, equals a visible text element in the read-back. Protects against dropped sections and empty variables. Tolerates added ids, defaults, un-escaped markdown and whitespace.
+- **The last element present.** The last visible element of the read-back equals the last intended one. Protects against truncation (size limits, Slack's `message_truncated` warning). Tolerates the same normalization, and platform-added fields that carry no visible text.
 
 Three rules keep the set honest.
 
 **Check presence, not equality, wherever the platform may add things.** The read-back may contain more than you sent (ids, defaults, generated `text`), so ask "is everything I intended in there", never "is there nothing else in there".
 
-**Search for the value, not the path.** A link check that looks at `behaviors.open_url.default_url` fails when the platform returns `url`. A check that asks whether the URL string occurs anywhere in the serialized read-back passes for both forms and still fails when the link is gone. The same goes for text: gather all string leaves, ignoring a short, explicit list of structural keys (`tag`, `element_id`, layout fields), and look for each intended visible string inside that blob after normalization.
+**Look in the fields the format defines, not at one path and not anywhere.** A link check that looks only at `behaviors[].default_url` fails when the platform returns `url`. A check that asks whether the URL string occurs anywhere in the serialized read-back is worse in the other direction: it passes when the link survives only in some hidden field, or as the prefix of a different URL such as `.../report-different`. The middle path is to collect the click targets from every field the card format defines for them (for a Lark 2.0 button, `default_url` in an `open_url` behavior, plus the historical top-level `url` that the button page still shows [6]) and to compare whole URLs. The same goes for text: collect the visible text values (the `content` of text objects and markdown components), not every string leaf, and compare whole elements, so that a short element such as "Yes" is checked too and a hidden field cannot stand in for it.
 
 **Define normalization once, and keep it narrow.** For text: collapse whitespace, un-escape markdown backslash escapes, and apply a Unicode normal form if your sources vary (JCS does not do this for you [15]). Do not normalize anything that could change meaning.
 
-Here is a sketch of the core, in JavaScript, that I ran on synthetic data (a made-up intended card and a made-up "read-back" with added ids, an expanded padding, an un-escaped backslash and a moved button URL). It is not platform output and not the production script.
+Here is a sketch of the core for a Lark Card 2.0 read-back taken with `user_card_content`, in JavaScript, that I ran on synthetic data (a made-up intended card and a made-up "read-back" with added ids, an expanded padding, an un-escaped backslash and a button URL moved from `behaviors` to `url`). It is not platform output and not the production script. A response it cannot use (no id, recalled, no content, content that is not JSON) and an empty intended card are definite failures with a reason, never an exception and never a pass.
 
 ```js
-const STRUCTURAL = new Set(['tag', 'element_id', 'schema', 'direction', 'padding', 'margin', 'type', 'template']);
-const strings = (node, out = [], key = '') => {            // every string leaf, minus structural keys
-  if (typeof node === 'string') { if (!STRUCTURAL.has(key)) out.push(node); }
-  else if (Array.isArray(node)) node.forEach((n) => strings(n, out, key));
-  else if (node && typeof node === 'object') for (const [k, v] of Object.entries(node)) strings(v, out, k);
-  return out;
-};
+const TEXT_TAGS = new Set(['plain_text', 'lark_md', 'markdown']);   // text objects and the markdown component
 const norm = (s) => s.replace(/\\([\\`*_{}\[\]()#+\-.!|~>])/g, '$1').replace(/\s+/g, ' ').trim();
 
-function checkLanded({ sentMeta, readBack, intended, chatId, title, links }) {
-  const card = JSON.parse(readBack.body.content);          // parse the inner JSON, never compare the wrapper string
-  const text = norm(strings(card).join(' '));
-  const blob = JSON.stringify(card);
-  const want = strings(intended);
-  return {
+// Visible text, in reading order: only `content` on text tags, so hidden fields never count.
+const texts = (node, out = []) => {
+  if (Array.isArray(node)) node.forEach((n) => texts(n, out));
+  else if (node && typeof node === 'object') {
+    if (TEXT_TAGS.has(node.tag) && typeof node.content === 'string') out.push(norm(node.content));
+    for (const v of Object.values(node)) if (v && typeof v === 'object') texts(v, out);
+  }
+  return out;
+};
+// Click targets of buttons: 2.0 `behaviors[].default_url`, plus the historical top-level `url`.
+const targets = (node, out = new Set()) => {
+  if (Array.isArray(node)) node.forEach((n) => targets(n, out));
+  else if (node && typeof node === 'object') {
+    if (node.tag === 'button') {
+      for (const b of node.behaviors ?? []) if (b?.type === 'open_url' && b.default_url) out.add(b.default_url);
+      if (typeof node.url === 'string') out.add(node.url);
+    }
+    for (const v of Object.values(node)) if (v && typeof v === 'object') targets(v, out);
+  }
+  return out;
+};
+const id = (v) => typeof v === 'string' && v.length > 0;
+
+function checkLanded({ sentMeta, readBack, intended, chatId, expectedType, links }) {
+  const fail = (reason) => ({ ok: false, reason });
+  const want = texts(intended.body);
+  if (!want.length || !intended.header?.title?.content) return fail('empty_intended');   // a bug on our side
+  if (!id(sentMeta?.message_id) || !id(readBack?.message_id)) return fail('missing_message_id');
+  if (readBack.deleted !== false) return fail('deleted_or_unknown');   // a recalled message has no content
+  if (typeof readBack.body?.content !== 'string') return fail('no_content');
+  let card;
+  try { card = JSON.parse(readBack.body.content); } catch { return fail('malformed_content'); }
+  const got = texts(card.body), clicks = targets(card);
+  const checks = {
     message_id_matches: readBack.message_id === sentMeta.message_id,
     right_chat: readBack.chat_id === chatId,
-    right_type: readBack.msg_type === 'interactive',
-    not_deleted: readBack.deleted === false,
-    title_present: text.includes(norm(title)),
-    links_present: links.every((u) => blob.includes(u)),   // value, not path
-    text_present: want.filter((s) => s.length > 3).every((s) => text.includes(norm(s))),
-    tail_present: text.endsWith(norm(want.at(-1))),         // catches truncation
+    right_type: readBack.msg_type === expectedType,                   // from the adapter's config, not a doc example
+    title_present: texts(card.header).includes(norm(intended.header.title.content)),
+    links_present: links.every((u) => clicks.has(u)),                  // exact URL, on a real click target
+    text_present: want.every((s) => got.includes(s)),                 // each intended text element, whole
+    tail_present: got.at(-1) === want.at(-1),                          // last visible element: truncation
   };
+  return { ok: Object.values(checks).every(Boolean), checks };
 }
 ```
 
-On the synthetic data, the raw canonical digests differed (as expected) and all eight checks passed. When I deleted the last element, `text_present` and `tail_present` failed; when I removed the moved button URL, `links_present` failed. That shows the checks react to the losses they are meant to catch and not to the normalization, in a toy setting. It does not show that the same eight checks suffice for a real digest card, and I make no claim of coverage.
+On the synthetic data, the raw canonical digests differed (as expected) and every check passed. I then changed the read-back one way at a time, and each of these failed: the button link removed; the link kept only in an unrelated `tracking` field; the button pointing at `https://example.com/report-different` instead of `.../report`; a three-character element ("Yes") removed; the last element removed; the message id missing on both sides; the message recalled (`deleted: true`, no content); `body` missing; content that is not JSON; an intended card with no body text; the wrong `msg_type`. Adding a field with no visible text after the last element (`locale: "en"`) still passed. An earlier draft of this sketch, which searched the whole serialized card for each URL and skipped strings of three characters or fewer, passed the hidden-field, prefix-URL, short-element and missing-id cases, threw on the recalled, missing-body and non-JSON ones, and raised a false truncation alarm on the trailing `locale` field; that is why the sketch now looks only in defined fields and checks the envelope first. All of this is a toy setting. It does not show that these checks suffice for a real digest card, and I make no claim of coverage. Markdown links inside text are checked only as part of their text element here.
 
 The set stays small on purpose. Each extra invariant is a place a false alarm can come from and an extra thing to maintain when the card layout changes. A useful test for adding one: would the failure of this check change what someone does? If the answer is "nothing", leave it out.
 
@@ -192,7 +209,7 @@ Read-after-write consistency is a separate question. Vogels' article defines rea
 
 Stripe's idempotency write-up names the problem: a call "could succeed, but the connection break before the server can tell its client about it", and "the success of the operation is ambiguous from the perspective of the client" [17]. An idempotent endpoint "can be called any number of times while guaranteeing that side effects only occur once" [17]. Stripe's API documentation describes the mechanism for API v1: the first request's status code and body are saved once execution begins; retries with the same key return the saved response, including `500` errors; keys can be removed after 24 hours; and the layer "compares incoming parameters to those of the original request and errors if they're not the same to prevent accidental misuse" [16].
 
-The AWS Builders' Library prefers a caller-provided client request identifier, stores the original parameters with it, and returns a validation error on a mismatch because "it is safest to assume that the customer intended a different outcome" [18]. It frames the ambiguity the same way, from the caller's chair: with no response, "it's not clear whether the singleton workload is running or not" [18]. The IETF Idempotency-Key draft (revision 09 as listed on the Datatracker when I fetched it; still an Internet-Draft) uses 422 for a key reused with a different payload and 409 for a retry that arrives while the original is still running [19]. All three agree on the same four elements: a client-generated key, saved state, a check that the payload is the same, and a limited retention window.
+The AWS Builders' Library prefers a caller-provided client request identifier, stores the original parameters with it, and returns a validation error on a mismatch because "it is safest to assume that the customer intended a different outcome" [18]. It frames the ambiguity the same way, from the caller's chair: with no response, "it's not clear whether the singleton workload is running or not" [18]. The IETF Idempotency-Key draft (revision 09 as listed on the Datatracker when I fetched it; still an Internet-Draft) makes the last two optional: "The resource MAY require time based idempotency keys" (section 2.3) and "A resource MAY compute a fingerprint of the request payload and store it together with the idempotency key" (section 2.4). Where a resource does detect a key reused with a different payload, the draft says it should answer 422; a retry that arrives while the original is still being processed gets 409 [19]. So all three share a client-generated key and saved state. Stripe and AWS also check that the payload is the same, and Stripe documents a retention window; the draft leaves both to the resource.
 
 ### 4.2 What the platforms give you
 
@@ -214,24 +231,24 @@ absent -> prepared -> sent -> verified
                     \-> send_ambiguous   (timeout / lost reply / 5xx / internal_error)
 ```
 
-The fields, written in this order, each by writing a temporary file and renaming it over the marker so a crash never leaves half a file:
+The first write and the later ones need different operations. The first write is a claim on the slot, and it must be a single atomic step that fails if the marker already exists: on POSIX, `open()` with `O_CREAT | O_EXCL` in the marker's directory (in Node, `fs.openSync(path, 'wx')`), where "the check for the existence of the file and the creation of the file if it does not exist shall be atomic" [22]. Only the caller whose claim succeeded may send; a caller that gets "file exists" must not send, and goes to the reconciliation rules below. A temporary file renamed over the marker is the wrong tool for the claim: if a scheduled run and a manual run both check, both see no marker and both rename theirs into place, both renames succeed and both send. I checked both in a temporary directory with two callers that had each seen no marker: with `'wx'` the second claim failed with `EEXIST`; with a temporary file and rename, both renames succeeded. Once the claim is held, later updates belong to its holder and can safely be written to a temporary file and renamed over the marker, so a crash never leaves half an update. A crash right after the claim can still leave an empty or incomplete marker; that is read as unresolved, the same as `prepared`. If the design must also survive power loss, not only a process crash, each step also needs an fsync of the file and of its directory before the next step (the send, or the read-back) begins; I did not test that boundary.
 
-1. Before sending: `state: prepared`, the day/slot key, the digest of the canonical intended payload, the idempotency `uuid` (where the platform supports one), a short correlation token that is also embedded in the card (see below), the chat id and a timestamp.
-2. Immediately after the response: `state: sent` and the `message_id`, before doing anything else, including the read-back. The id is the evidence; losing it is the one loss that cannot be repaired by asking again.
-3. After the read-back: `state: verified`, or `mismatch`, or `read_failed`, with the result of each invariant and the read-back time.
+The fields, in this order:
+
+1. Before sending, by the exclusive claim: `state: prepared`, the day/slot key, the digest of the canonical intended payload, the idempotency `uuid` (where the platform supports one), a short correlation token that is also embedded in the card (see below), the chat id and a timestamp.
+2. Immediately after the response, by rename: `state: sent` and the `message_id`, before doing anything else, including the read-back. The id is the evidence; losing it is the one loss that cannot be repaired by asking again.
+3. After the read-back, by rename: `state: verified`, or `mismatch`, or `read_failed`, with the result of each invariant and the read-back time.
 
 The rules that make "ambiguous is not failed" executable:
 
-| What the script knows | State | What it may do next |
-|---|---|---|
-| Send returned success with an id, invariants pass | `verified` | Nothing. Done. |
-| Send returned success with an id, an invariant failed | `mismatch` | Never resend automatically. The message exists and its state is known: alert, then a person or a separate repair step edits it or deletes and replaces it deliberately. |
-| Send returned success, the *read-back* failed (timeout, rate limit, 5xx, not found yet) | `read_failed` | Retry the **read**, with backoff. Reads have no side effect. Never send. |
-| Send returned a documented definite error (validation, permission, "bot not in chat") and the platform does not warn that part of the work may have happened | `send_failed` | A resend is allowed once the cause is fixed. Record the error code. |
-| Send timed out, the connection dropped, a 5xx, or Slack's `internal_error` / `fatal_error` | `send_ambiguous` | **Reconcile before any resend.** On Lark, within the hour a retry with the *same uuid* is the documented-safe way [4]. Otherwise look for the message in recent chat history using the correlation token. Found: adopt its id and verify it. Not found after a settled delay: alert; a resend is a human or policy decision. |
-| Marker exists in `prepared` or `send_ambiguous` on the next run | | Treat as unresolved, not as "already sent". Reconcile and alert; do not silently skip. |
+- **`verified`**: the send returned success with an id and the invariants pass. Nothing more to do.
+- **`mismatch`**: the send returned success with an id, and an invariant failed. Never resend automatically. The message exists and its state is known: alert, then a person or a separate repair step edits it, or deletes and replaces it deliberately.
+- **`read_failed`**: the send returned success, and the *read-back* failed (timeout, rate limit, 5xx, not found yet). Retry the **read**, with backoff. Reads have no side effect. Never send.
+- **`send_failed`**: the send returned a documented definite error (validation, permission, "bot not in chat"), and the platform does not warn that part of the work may have happened. A resend is allowed once the cause is fixed, by the holder of the claim. Record the error code.
+- **`send_ambiguous`**: the send timed out, the connection dropped, a 5xx, or Slack's `internal_error` / `fatal_error`. **Reconcile before any resend.** On Lark, within the hour a retry with the *same uuid* is the documented-safe way [4]. Otherwise look for the message in recent chat history using the correlation token. Found: adopt its id and verify it. Not found after a settled delay: alert; a resend is a human or policy decision.
+- **Claim fails because the marker exists**, and it is empty, incomplete, `prepared` or `send_ambiguous`: treat it as unresolved, not as "already sent". Reconcile and alert; do not silently skip, and do not send.
 
-The last row is where a refuse-to-send-twice marker can hurt. If the script reads "marker exists" as "done" and exits quietly, a crash between `prepared` and `sent` becomes a missing digest that nobody notices, which is the false silence the script-gating article warns about. The marker should refuse a second *send*, and it should not refuse to *look*.
+The last item is where a refuse-to-send-twice marker can hurt. If the script reads "marker exists" as "done" and exits quietly, a crash between `prepared` and `sent` becomes a missing digest that nobody notices, which is the false silence the script-gating article warns about. The marker should refuse a second *send*, and it should not refuse to *look*.
 
 **On the correlation token:** to find a message you might have sent but never got an id for, you need something the platform will return that is yours. A short run id in a small footer or note element works if the platform lists recent messages with their content; the Feishu content page says the chat-history listing endpoint exists and can return cards [3], and Slack's `conversations.history` returns recent messages [9]. The cost is a little visible clutter in every message and one more thing the invariants must tolerate. I have not tested whether a platform's `uuid` can be read back from the stored message, and the pages I read do not say so (section 8), so I would not rely on that to find a message.
 
@@ -251,27 +268,27 @@ Why the id matters most: it is the only durable handle on what the platform stor
 
 ## 6. Failure modes
 
-- **Invariants too weak.** The five existing checks do not catch a card that lost its middle section but kept its title and one link. Adding "every intended visible string" and "the last paragraph" closes that gap. The test of weakness is mutation: delete one section, blank one variable, drop one link in the intended payload, and see whether a check fails. (The sketch above was exercised this way on two mutations only.)
-- **Invariants too strict.** Matching exact element counts, exact order of platform-added elements, or exact `url` paths will fail the next time the platform adds a default. Keep presence checks and search-by-value.
+- **Invariants too weak.** The five existing checks do not catch a card that lost its middle section but kept its title and one link. Adding "every intended visible text element" and "the last element" closes that gap. The test of weakness is mutation: in a copy of a good read-back, delete one section, blank one text, drop or alter one link, hide it in another field, remove the id, and see whether a check fails. (The sketch above was exercised this way on synthetic data only; section 3.3 lists the cases.)
+- **Invariants too strict.** Matching exact element counts, exact order of platform-added elements, or exact `url` paths will fail the next time the platform adds a default. Keep presence checks, and collect values from every field the format defines for them.
 - **The ignore list quietly eats a defect.** Covered in section 3.2. Prefer a positive list of what must be present over a negative list of what may differ.
 - **Platform behaviour changes.** Feishu warns that the parameter changes the return format and to write compatible code [2]. Pin what you observed (`msg_type` value, presence of `schema`), and make an unexpected shape an alert, not a pass. Re-observe after an SDK or API change.
 - **Read-back races the write.** A not-found right after a send should retry the read, not the send (section 3.4).
 - **Someone edits the message afterwards.** The read-back reflects the moment you read, and `updated`/`deleted` can change later. If it matters, re-verify later from the id.
 - **Marker reads as "done" when it means "unknown".** Section 4.3.
 - **The platform renders less than it stored.** Section 3.4. No invariant on the stored message catches a client that drops buttons.
-- **Two senders, one day.** The marker is per script. If a second path can send the same digest (a manual run, another agent), the marker has to be shared, or the platform's own `uuid` is the only guard, and only for an hour.
+- **Two senders, one day.** The marker is per script. If a second path can send the same digest (a manual run, another agent), the marker has to be shared and claimed with the same exclusive create in the same directory (section 4.3); a shared marker written by rename still lets both send. Without a shared marker, the platform's own `uuid` is the only guard, and only for an hour. I did not test exclusive create on network filesystems.
 
 ## 7. Trade-offs and a checklist
 
-The cost of this design is modest: a small invariant function per message kind, a marker with five states, and a short list of reconciliation rules. The cost of skipping it is paid in one of two ways: alerts that fire daily and are ignored, or a silent resend or silent miss.
+The cost of this design is modest: a small invariant function per message kind, a marker with seven states, and a short list of reconciliation rules. The cost of skipping it is paid in one of two ways: alerts that fire daily and are ignored, or a silent resend or silent miss.
 
 A checklist for a team that sends structured messages from an agent:
 
 1. Build the intended payload in code. Compare **sent against intended** exactly, on canonical JSON (parse inner JSON strings first). Store the digest.
-2. Write the marker (state `prepared`, digest, uuid, correlation token) **before** the send, atomically.
+2. Claim the marker with an atomic create-if-absent (state `prepared`, digest, uuid, correlation token) **before** the send. Only the claimer sends; later updates go through rename.
 3. Send with the platform's idempotency key where one exists. Record `message_id` **immediately** on success.
 4. Classify every send outcome as success, definite failure or ambiguous. Default to ambiguous when the platform's docs say partial success is possible.
-5. Read back, retrying reads only. Check **invariants** (destination, type, not deleted, title, links by value, visible text by presence, last paragraph), not a hash.
+5. Read back, retrying reads only. Check the envelope first (ids present, not recalled, content parses), then **invariants** (same id, destination, type, title, links as whole URLs on click targets, every visible text element, last element), not a hash.
 6. Record results in the marker. Name the level you verified ("stored message verified").
 7. On any ambiguity, mismatch or unresolved marker, **alert and reconcile**; never send again automatically.
 8. If renderings matter, add a sampled human or client-screenshot check; do not extend the API check to pretend it covers rendering.
@@ -292,7 +309,7 @@ A checklist for a team that sends structured messages from an agent:
 - **Retention windows.** Lark's hour and Stripe's 24 hours are the only ones I read; I did not find windows for others.
 - **The IETF draft** is a work in progress and its revision may have changed.
 - **Prevalence.** I have no data on how often platforms change read-back formats or how often real sends are lost or duplicated, and I make no such claim.
-- **All design elements** in sections 3, 4.3, 5, 6 and 7 (the three comparisons, the invariant list, the marker states and rules, the correlation token, the checklist) are my own reasoning from the sources above. Apart from the code sketch on synthetic data, I ran nothing.
+- **All design elements** in sections 3, 4.3, 5, 6 and 7 (the three comparisons, the invariant list, the marker states and rules, the correlation token, the checklist) are my own reasoning from the sources above. Apart from the code sketch on synthetic data and the exclusive-create check in a temporary directory, I ran nothing.
 
 ## Sources
 
@@ -317,5 +334,6 @@ A checklist for a team that sends structured messages from an agent:
 19. IETF HTTPAPI WG. [The Idempotency-Key HTTP Header Field (Internet-Draft)](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/).
 20. Werner Vogels. [Eventually Consistent](https://www.allthingsdistributed.com/2008/12/eventually_consistent.html) (read-your-writes, session consistency).
 21. GitHub. [Best practices for using the REST API](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api) (serial mutative requests, retry guidance).
+22. The Open Group. [POSIX `open()`](https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html) (`O_CREAT | O_EXCL`: existence check and creation are atomic).
 
 Companion articles in this section: [Wake the Model Only When Something Needs Judgment](/research/2026-12-01-script-gated-scheduled-agent-tasks) (2026-12-01) and [Upgrade Floors After 1.0](/research/2026-12-02-upgrade-floors-retiring-pre-1-0-migrations) (2026-12-02).
