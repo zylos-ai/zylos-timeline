@@ -12,7 +12,7 @@ An agent sends a structured message: a Lark/Feishu Card 2.0, a Slack Block Kit m
 The question is what "landed correctly" should mean when the copy you read is not the copy you sent. The main findings:
 
 - **The platforms document that read-back is not identical, and some say so in plain words.** Feishu's message-content page says that by default the received card structure "does not match" the card JSON that was sent, and offers a `card_msg_content_type` parameter on two endpoints to return the original card JSON instead. Slack says the message returned by `chat.postMessage` "may differ from the provided arguments as our servers sanitize links, attachments, and other properties" and that "your message may mutate". Telegram returns `login_url` buttons "as ordinary `url` buttons". Slack generates a `block_id` when you omit one, the twin of an added `element_id`. These are not bugs to work around; they are the contract.
-- **Split the question into three comparisons, each with its own rule.** (1) *Sent payload against intended payload*: both are under your control, so compare them exactly, after canonicalizing the JSON (RFC 8785 is the standard recipe). This catches what your own code changes after the intended payload is built (a dropped field, a trimmed paragraph, a serialization bug), and it is the one place a hash is the right tool. It cannot catch a mistake already inside the intended payload. (2) *Read-back against intended payload*: the platform is in the loop, so check a short list of invariants instead of a full diff: the same message id, right destination, right message type, not deleted, title present, every intended link present as a click target, every intended visible text element present after normalization, the last element present. (3) *Rendered result*: no API read-back proves what a user's client shows. Documentation for Teams and Lark describes cases where a successful card is partly or not rendered. Treat read-back as evidence about the stored message, not about the screen.
+- **Split the question into three comparisons, each with its own rule.** (1) *Sent payload against intended payload*: both are under your control, so compare them exactly, after canonicalizing the JSON (RFC 8785 is the standard recipe). This catches what your own code changes after the intended payload is built (a dropped field, a trimmed paragraph, a serialization bug), and it is the one place a hash is the right tool. It cannot catch a mistake already inside the intended payload. (2) *Read-back against intended payload*: the platform is in the loop, so check a short list of invariants instead of a full diff: the same message id, right destination, right message type, not deleted, title present, every intended button present with its whole link, every intended visible text element present once after normalization, the last element present. (3) *Rendered result*: no API read-back proves what a user's client shows. Documentation for Teams and Lark describes cases where a successful card is partly or not rendered. Treat read-back as evidence about the stored message, not about the screen.
 - **A hash of the read-back fails twice.** It fails loudly on normalization noise, and an allowlist of "ignorable paths" built to quiet it can fail silently: if `url` is on the ignore list because the button URL moved, a lost link passes. Invariants are cheaper to explain, cheaper to keep right, and name what the message is *for*. They still have to be written with care: a loose "does the URL string occur anywhere" check passes a link that survives only in a hidden field or as the prefix of a different URL.
 - **An ambiguous send is not a failed send.** A call can succeed on the server and lose the reply; Stripe's idempotency article describes exactly this, and the AWS Builders' Library says of a timed-out provisioning call that "it's not clear whether the singleton workload is running or not." The rule that follows: a failed *read-back* never triggers a *send*. Only a definite failure (a documented error that says nothing was created) permits a resend, and an ambiguous one is reconciled by looking, not by repeating.
 - **Platform idempotency support is uneven, so the script needs its own.** Lark's send-message API takes a `uuid` (at most 50 characters) and says requests with the same uuid can successfully send at most one message within one hour. Slack's `chat.postMessage` documents no idempotency key, and warns that after `internal_error` or `fatal_error` "it's possible some aspect of the operation succeeded". Telegram's `sendMessage` documents none either. A write-ahead marker file, claimed with an atomic create-if-absent before the send and updated with the message id after it, gives every platform the same safety. Writing it with an ordinary rename is not enough: two runs that both see no marker can both rename theirs into place and both send.
@@ -121,72 +121,76 @@ An invariant is a statement that must be true of the stored message for the send
 - **Right type.** `msg_type` equals the value configured for this adapter (`interactive` for our Lark cards). Protects against a card degraded to text. The docs disagree (section 2.1), so the value comes from configuration set from your own observed sends, not from either page.
 - **Not deleted.** `deleted` is exactly false (and, where available, `updated` is as expected). Protects against a recalled message, or one edited by someone else. A missing field counts as unknown, not as false.
 - **Sender is the bot.** Protects against reading something else. The id type varies by platform.
-- **Title present.** The intended title is one of the visible text values in the header. Tolerates header structure and padding.
-- **Every intended link present as a click target.** Each intended URL, compared whole, is the target of a button in the read-back. Protects against lost or rewritten links. Tolerates the URL moving between the fields the card format defines for a button's target.
-- **Every intended visible text element present.** Each intended text element, after normalization, equals a visible text element in the read-back. Protects against dropped sections and empty variables. Tolerates added ids, defaults, un-escaped markdown and whitespace.
+- **Title matches.** The read-back's `header.title` text equals the intended title. Not any header text: a subtitle that happens to carry the title's words does not count. Tolerates header structure and padding.
+- **Every intended button present with its link.** Each intended button, with its label and its target URL compared whole, matches its own button in the read-back. Protects against lost or rewritten links. Tolerates the URL moving between the two fields a Lark 2.0 button uses for a single target (`default_url` in an `open_url` behavior, or the historical top-level `url`).
+- **Every intended visible text element present, each once.** Each intended text element, after normalization, matches its own visible element in the read-back, in order. Two intended "Yes" elements need two in the read-back. Protects against dropped sections and empty variables. Tolerates added ids, defaults, un-escaped markdown and whitespace.
 - **The last element present.** The last visible element of the read-back equals the last intended one. Protects against truncation (size limits, Slack's `message_truncated` warning). Tolerates the same normalization, and platform-added fields that carry no visible text.
 
 Three rules keep the set honest.
 
 **Check presence, not equality, wherever the platform may add things.** The read-back may contain more than you sent (ids, defaults, generated `text`), so ask "is everything I intended in there", never "is there nothing else in there".
 
-**Look in the fields the format defines, not at one path and not anywhere.** A link check that looks only at `behaviors[].default_url` fails when the platform returns `url`. A check that asks whether the URL string occurs anywhere in the serialized read-back is worse in the other direction: it passes when the link survives only in some hidden field, or as the prefix of a different URL such as `.../report-different`. The middle path is to collect the click targets from every field the card format defines for them (for a Lark 2.0 button, `default_url` in an `open_url` behavior, plus the historical top-level `url` that the button page still shows [6]) and to compare whole URLs. The same goes for text: collect the visible text values (the `content` of text objects and markdown components), not every string leaf, and compare whole elements, so that a short element such as "Yes" is checked too and a hidden field cannot stand in for it.
+**Walk only what is rendered, and treat anything unexpected as a failure.** A link check that looks only at `behaviors[].default_url` fails when the platform returns `url`. A check that asks whether the URL string occurs anywhere in the serialized read-back is worse in the other direction: it passes when the link survives only in some hidden field, or as the prefix of a different URL such as `.../report-different`. Even a check that collects every button or text object *wherever it occurs* can be fooled, because a button's `callback` behavior carries a `value` that is "a callback to the server" [6] and can hold any object, including something shaped like a button or a markdown element. The safer path is to read only the component paths the card actually renders (`header.title`, and each element of `body.elements`), to understand only the components and fields your cards use, and to report anything else (another component, a field of the wrong type, a per-client URL) as an unsupported shape, which is an alert, not a pass. Compare whole URLs, whole text elements and whole titles.
 
 **Define normalization once, and keep it narrow.** For text: collapse whitespace, un-escape markdown backslash escapes, and apply a Unicode normal form if your sources vary (JCS does not do this for you [15]). Do not normalize anything that could change meaning.
 
-Here is a sketch of the core for a Lark Card 2.0 read-back taken with `user_card_content`, in JavaScript, that I ran on synthetic data (a made-up intended card and a made-up "read-back" with added ids, an expanded padding, an un-escaped backslash and a button URL moved from `behaviors` to `url`). It is not platform output and not the production script. A response it cannot use (no id, recalled, no content, content that is not JSON) and an empty intended card are definite failures with a reason, never an exception and never a pass.
+Here is a sketch of the core for a Lark Card 2.0 read-back taken with `user_card_content`, in JavaScript, that I ran on synthetic data (a made-up intended card and a made-up "read-back" with added ids, an expanded padding, an un-escaped backslash and a button URL moved from `behaviors` to `url`). It is not platform output and not the production script. Its scope is deliberately narrow: a card whose body is a flat list of markdown elements and buttons, and buttons with a single target and no per-client overrides (`pc_url`, `ios_url`, `android_url` [6]). A card that uses those needs each per-client target checked as its own expected value, which the sketch does not do; it rejects such a card instead of passing it. A response it cannot use (no id, recalled, no content, content that is not JSON, JSON that is not a card of that shape), a malformed intended card and a missing adapter setting are definite failures with a reason, never an exception and never a pass.
 
 ```js
-const TEXT_TAGS = new Set(['plain_text', 'lark_md', 'markdown']);   // text objects and the markdown component
 const norm = (s) => s.replace(/\\([\\`*_{}\[\]()#+\-.!|~>])/g, '$1').replace(/\s+/g, ' ').trim();
+const str = (v) => typeof v === 'string' && v.length > 0;
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const CLIENT_URLS = ['pc_url', 'ios_url', 'android_url'];
 
-// Visible text, in reading order: only `content` on text tags, so hidden fields never count.
-const texts = (node, out = []) => {
-  if (Array.isArray(node)) node.forEach((n) => texts(n, out));
-  else if (node && typeof node === 'object') {
-    if (TEXT_TAGS.has(node.tag) && typeof node.content === 'string') out.push(norm(node.content));
-    for (const v of Object.values(node)) if (v && typeof v === 'object') texts(v, out);
+// One card -> the list of what a reader sees, read only from the rendered component paths
+// this sketch supports: header.title, and markdown and button elements in body.elements.
+// Anything else (another component, a malformed field, per-client URLs) is "unsupported", never skipped.
+function view(card) {
+  if (!isObj(card) || !isObj(card.header?.title) || !str(card.header.title.content)) return null;
+  if (!isObj(card.body) || !Array.isArray(card.body.elements) || !card.body.elements.length) return null;
+  const items = [];
+  for (const el of card.body.elements) {
+    if (isObj(el) && el.tag === 'markdown' && typeof el.content === 'string') {
+      items.push(JSON.stringify(['text', norm(el.content)]));
+    } else if (isObj(el) && el.tag === 'button' && isObj(el.text) && typeof el.text.content === 'string') {
+      if (el.behaviors !== undefined && !Array.isArray(el.behaviors)) return null;
+      const open = (el.behaviors ?? []).filter((b) => isObj(b) && b.type === 'open_url');
+      if (open.length > 1 || open.some((b) => CLIENT_URLS.some((k) => k in b)) || el.multi_url) return null;
+      const urls = [open[0]?.default_url, el.url].filter((u) => u !== undefined);
+      if (urls.some((u) => !str(u)) || new Set(urls).size > 1) return null;   // 2.0 `default_url` or historical `url`
+      items.push(JSON.stringify(['button', norm(el.text.content), urls[0] ?? null]));
+    } else return null;
   }
-  return out;
-};
-// Click targets of buttons: 2.0 `behaviors[].default_url`, plus the historical top-level `url`.
-const targets = (node, out = new Set()) => {
-  if (Array.isArray(node)) node.forEach((n) => targets(n, out));
-  else if (node && typeof node === 'object') {
-    if (node.tag === 'button') {
-      for (const b of node.behaviors ?? []) if (b?.type === 'open_url' && b.default_url) out.add(b.default_url);
-      if (typeof node.url === 'string') out.add(node.url);
-    }
-    for (const v of Object.values(node)) if (v && typeof v === 'object') targets(v, out);
-  }
-  return out;
-};
-const id = (v) => typeof v === 'string' && v.length > 0;
+  return { title: norm(card.header.title.content), items };
+}
 
-function checkLanded({ sentMeta, readBack, intended, chatId, expectedType, links }) {
+// Every intended item matched, in order, to its own read-back item (extra read-back items allowed).
+const inOrder = (want, got) => { let i = 0; for (const g of got) if (g === want[i]) i++; return i === want.length; };
+
+function checkLanded({ sentMeta, readBack, intended, chatId, expectedType }) {
   const fail = (reason) => ({ ok: false, reason });
-  const want = texts(intended.body);
-  if (!want.length || !intended.header?.title?.content) return fail('empty_intended');   // a bug on our side
-  if (!id(sentMeta?.message_id) || !id(readBack?.message_id)) return fail('missing_message_id');
+  const want = view(intended);
+  if (!want || !str(chatId) || !str(expectedType)) return fail('bad_intent_or_config');   // a bug on our side
+  if (!isObj(readBack) || !str(sentMeta?.message_id) || !str(readBack.message_id)) return fail('missing_message_id');
   if (readBack.deleted !== false) return fail('deleted_or_unknown');   // a recalled message has no content
   if (typeof readBack.body?.content !== 'string') return fail('no_content');
   let card;
   try { card = JSON.parse(readBack.body.content); } catch { return fail('malformed_content'); }
-  const got = texts(card.body), clicks = targets(card);
+  const got = view(card);
+  if (!got) return fail('unsupported_shape');   // an unexpected shape is an alert, not a pass
   const checks = {
     message_id_matches: readBack.message_id === sentMeta.message_id,
     right_chat: readBack.chat_id === chatId,
-    right_type: readBack.msg_type === expectedType,                   // from the adapter's config, not a doc example
-    title_present: texts(card.header).includes(norm(intended.header.title.content)),
-    links_present: links.every((u) => clicks.has(u)),                  // exact URL, on a real click target
-    text_present: want.every((s) => got.includes(s)),                 // each intended text element, whole
-    tail_present: got.at(-1) === want.at(-1),                          // last visible element: truncation
+    right_type: readBack.msg_type === expectedType,       // from the adapter's config, not a doc example
+    title_matches: got.title === want.title,               // header.title itself, not any header text
+    items_present: inOrder(want.items, got.items),         // each text and button (with its link) once, in order
+    tail_present: got.items.at(-1) === want.items.at(-1),  // last element: truncation
   };
   return { ok: Object.values(checks).every(Boolean), checks };
 }
 ```
 
-On the synthetic data, the raw canonical digests differed (as expected) and every check passed. I then changed the read-back one way at a time, and each of these failed: the button link removed; the link kept only in an unrelated `tracking` field; the button pointing at `https://example.com/report-different` instead of `.../report`; a three-character element ("Yes") removed; the last element removed; the message id missing on both sides; the message recalled (`deleted: true`, no content); `body` missing; content that is not JSON; an intended card with no body text; the wrong `msg_type`. Adding a field with no visible text after the last element (`locale: "en"`) still passed. An earlier draft of this sketch, which searched the whole serialized card for each URL and skipped strings of three characters or fewer, passed the hidden-field, prefix-URL, short-element and missing-id cases, threw on the recalled, missing-body and non-JSON ones, and raised a false truncation alarm on the trailing `locale` field; that is why the sketch now looks only in defined fields and checks the envelope first. All of this is a toy setting. It does not show that these checks suffice for a real digest card, and I make no claim of coverage. Markdown links inside text are checked only as part of their text element here.
+On the synthetic data, the raw canonical digests differed (as expected) and every check passed, both with the URL moved to `url` and with it left in `behaviors`. I then changed the read-back one way at a time, and each of these failed: the button link removed; the link kept only in an unrelated `tracking` field; the button pointing at `https://example.com/report-different` instead of `.../report`; a three-character element ("Yes") removed; one of two "Yes" elements removed; both "Yes" elements removed and copies of them hidden in a button's `callback` value; the real button given a wrong URL and a fake button with the right one hidden in a `callback` value; the last element removed; the title changed while a subtitle carried the old title; an `ios_url` override pointing elsewhere; the message id missing on both sides; the message recalled (`deleted: true`, no content); `body` missing; content that is not JSON; content that is the JSON `null`; `behaviors` given as an object instead of an array; an unknown component appended; the wrong `msg_type`. Each malformed setup also failed with a reason rather than an exception: no intended card, a numeric title, an intended card with no body elements, and a missing `expectedType` together with a missing `msg_type`. Adding a field with no visible text after the last element (`locale: "en"`) still passed. Two earlier drafts of this sketch taught the scope rules above. The first searched the whole serialized card for each URL and skipped strings of three characters or fewer. It passed the hidden-field, prefix-URL, short-element and missing-id cases, threw on the recalled, missing-body and non-JSON ones, and raised a false truncation alarm on the trailing `locale` field. The second collected text and buttons from anywhere in the card and matched each value against any element. It passed the callback, duplicate-element, subtitle, `ios_url`, unknown-component and missing-`expectedType` cases, and threw on `null` content, an object `behaviors`, a missing intended card and a numeric title. All of this is a toy setting. It does not show that these checks suffice for a real digest card, and I make no claim of coverage. Markdown links inside text are checked only as part of their text element here.
 
 The set stays small on purpose. Each extra invariant is a place a false alarm can come from and an extra thing to maintain when the card layout changes. A useful test for adding one: would the failure of this check change what someone does? If the answer is "nothing", leave it out.
 
@@ -269,7 +273,7 @@ Why the id matters most: it is the only durable handle on what the platform stor
 ## 6. Failure modes
 
 - **Invariants too weak.** The five existing checks do not catch a card that lost its middle section but kept its title and one link. Adding "every intended visible text element" and "the last element" closes that gap. The test of weakness is mutation: in a copy of a good read-back, delete one section, blank one text, drop or alter one link, hide it in another field, remove the id, and see whether a check fails. (The sketch above was exercised this way on synthetic data only; section 3.3 lists the cases.)
-- **Invariants too strict.** Matching exact element counts, exact order of platform-added elements, or exact `url` paths will fail the next time the platform adds a default. Keep presence checks, and collect values from every field the format defines for them.
+- **Invariants too strict.** Matching exact element counts, exact order of platform-added elements, or exact `url` paths will fail the next time the platform adds a default. Keep presence checks, and read values only from the rendered paths and fields your cards use.
 - **The ignore list quietly eats a defect.** Covered in section 3.2. Prefer a positive list of what must be present over a negative list of what may differ.
 - **Platform behaviour changes.** Feishu warns that the parameter changes the return format and to write compatible code [2]. Pin what you observed (`msg_type` value, presence of `schema`), and make an unexpected shape an alert, not a pass. Re-observe after an SDK or API change.
 - **Read-back races the write.** A not-found right after a send should retry the read, not the send (section 3.4).
@@ -288,7 +292,7 @@ A checklist for a team that sends structured messages from an agent:
 2. Claim the marker with an atomic create-if-absent (state `prepared`, digest, uuid, correlation token) **before** the send. Only the claimer sends; later updates go through rename.
 3. Send with the platform's idempotency key where one exists. Record `message_id` **immediately** on success.
 4. Classify every send outcome as success, definite failure or ambiguous. Default to ambiguous when the platform's docs say partial success is possible.
-5. Read back, retrying reads only. Check the envelope first (ids present, not recalled, content parses), then **invariants** (same id, destination, type, title, links as whole URLs on click targets, every visible text element, last element), not a hash.
+5. Read back, retrying reads only. Check the envelope first (ids present, not recalled, content parses into the shape you expect), then **invariants** (same id, destination, type, the title itself, each button with its whole URL and each visible text element matched once, last element), not a hash. Read only rendered paths; an unexpected shape is an alert.
 6. Record results in the marker. Name the level you verified ("stored message verified").
 7. On any ambiguity, mismatch or unresolved marker, **alert and reconcile**; never send again automatically.
 8. If renderings matter, add a sampled human or client-screenshot check; do not extend the API check to pretend it covers rendering.
