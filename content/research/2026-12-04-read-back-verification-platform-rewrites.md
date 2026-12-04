@@ -28,7 +28,7 @@ A scheduled script builds a digest card each morning and sends it to a chat. The
 
 - Before sending, it writes a marker file next to the day's output and refuses to send a second time if one exists.
 - After sending, it reads the message back and checks five things: the chat id is the intended chat, `msg_type` is `interactive`, `deleted` is false, the title text is included, and the link is included. All five pass means "ok".
-- Once, out of curiosity, the full read-back was compared with the card that was sent. The comparison found around 62 structural differences. All were platform normalization: element ids that the sent JSON did not carry, default layout fields filled in, padding that was a short value on the way in and an expanded value on the way out, markdown backslashes un-escaped, and a button whose `behaviors.open_url.default_url` came back as a top-level `url`. The text, once normalized, was equal.
+- Once, out of curiosity, the full read-back was compared with the card that was sent. The comparison found around 62 structural differences. All were platform normalization: element ids that the sent JSON did not carry, default layout fields filled in, padding that was a short value on the way in and an expanded value on the way out, markdown backslashes un-escaped, and a button whose `behaviors.open_url.default_url` came back as a top-level `url`. The text, once normalized, was equal. That read-back was requested with `card_msg_content_type=user_card_content`, the mode that is meant to return the original card JSON.
 
 That is a healthy design, and the five checks are already an invariant set. This article tries to say why that set is the right shape, what is missing around it, and where the edges are.
 
@@ -86,7 +86,7 @@ For issue comments, the REST API returns `body` (raw markdown), `body_text` and 
 | Teams | Not documented on the pages I read; some cards are split, truncated or not shown [11] | Not established | Not established |
 | GitHub | `body` raw markdown, rendered form separate [14] | Media types select raw, text, HTML [14] | Not established; serial requests advised [21] |
 
-The pattern is that the structure of the stored message is the platform's, not yours. Where there is an "original JSON" mode, use it, but note what the Feishu page promises: the original card JSON "as sent" [2]. It does not say byte-identical, and whether platform-added fields still appear in that mode I did not verify. It would be a mistake to build the check on that promise alone, since a verifier that depends on the platform's raw mode breaks the day the mode, its default or its meaning changes, which Feishu's own warning anticipates [2].
+The pattern is that the structure of the stored message is the platform's, not yours. Where there is an "original JSON" mode, use it, but note what the Feishu page promises: the original card JSON "as sent" [2]. It does not say byte-identical, and in our own case it was not: the 62-difference read-back described in section 1 was taken in that mode (a single observation, not a documented guarantee either way). It would be a mistake to build the check on that promise alone, since a verifier that depends on the platform's raw mode breaks the day the mode, its default or its meaning changes, which Feishu's own warning anticipates [2].
 
 ## 3. Three comparisons, three rules
 
@@ -280,7 +280,7 @@ A checklist for a team that sends structured messages from an agent:
 
 ## 8. What I could not confirm
 
-- **Lark/Feishu `element_id` and defaults.** The Card JSON 2.0 page I read describes `element_id` as developer-defined and does not state that the platform generates one. That the read-back adds `element_id`s, fills defaults, expands padding, un-escapes backslashes and returns the button URL as `url` is an observation from our own script; I did not re-run it, and I do not know whether the observed read-back used the default format or `user_card_content`. Whether `user_card_content` still includes platform-added fields is unverified.
+- **Lark/Feishu `element_id` and defaults.** The Card JSON 2.0 page I read describes `element_id` as developer-defined and does not state that the platform generates one. That the read-back adds `element_id`s, fills defaults, expands padding, un-escapes backslashes and returns the button URL as `url` is an observation from our own run, taken with `user_card_content`; I did not re-run it. It is one observation of one card, so which platform-added fields appear in that mode in general remains undocumented.
 - **`card_msg_content_type` on the English Lark page.** The Feishu (Chinese) Get-message page documents it [2]; the English Lark Get-message page as retrieved did not show it, and I do not know whether that is an omission or a difference between the two sites.
 - **`msg_type` for cards.** The English Get-message page shows both `interactive` and `card`; I did not establish which the API returns in every case.
 - **Lark `uuid` behaviour on a duplicate.** The documentation says at most one message is sent within an hour. It does not say what the duplicate call returns, and I did not test it. Whether a stored message exposes its `uuid` is not stated.
