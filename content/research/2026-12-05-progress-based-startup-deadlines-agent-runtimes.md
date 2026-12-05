@@ -188,7 +188,7 @@ Three properties of this design are worth copying:
 
 MariaDB's tracking issue started from a to-do list of slow phases and proposed sending the extension at twice InnoDB's 15-second progress-report interval. What shipped in 10.1.33, 10.2.15 and 10.3.6 added it to InnoDB and XtraDB. Redo log recovery already reported progress through `sd_notifyf()`. The buffer pool is covered at shutdown, not startup ("On startup I haven't included the buffer pool load because as I understand it it continues in the background while the server is processing queries"). Galera snapshot transfers were split off ("Please file a separate ticket for the Galera snapshot transfer") ([MDEV-14705](https://jira.mariadb.org/browse/MDEV-14705)). The issue also records the cost: a follow-up bug titled "service_manager_extend_timeout() being called too often" (MDEV-17003), and later tickets for long Galera transfers. MariaDB's documentation says that with systemd 236 or later you should not need to override `TimeoutStartSec` manually even when crash recovery runs long ([MariaDB docs](https://mariadb.com/docs/server/server-management/starting-and-stopping-mariadb/systemd/starting)).
 
-Elasticsearch added it after users reported that "after an upgrade from Elasticsearch 7.3 to 7.4, systemd will kill the elasticsearch process before it finishes starting up" while the node was upgrading on-disk metadata ([elastic/elasticsearch#49593](https://github.com/elastic/elasticsearch/issues/49593)). The fix says: "We do this by repeatedly sending EXTEND_TIMEOUT_USEC to extend the timeout by thirty seconds; we do this every fifteen seconds." Given systemd's rule above, each message sets the deadline to 30 s after it was sent, so the deadline stays 15–30 s ahead while the timer runs (**inference** from the two sources). The implementation calls `threadPool.scheduleWithFixedDelay` with a callback that only sends `EXTEND_TIMEOUT_USEC=30000000` and logs a failed send. The task is cancelled in `onNodeStarted` after `READY=1` ([PR #49784 diff](https://github.com/elastic/elasticsearch/pull/49784/files)).
+Elasticsearch added it after users reported that "after an upgrade from Elasticsearch 7.3 to 7.4, systemd will kill the elasticsearch process before it finishes starting up" while the node was upgrading on-disk metadata ([elastic/elasticsearch#49593](https://github.com/elastic/elasticsearch/issues/49593)). The fix says: "We do this by repeatedly sending EXTEND_TIMEOUT_USEC to extend the timeout by thirty seconds; we do this every fifteen seconds." Given systemd's rule above, a message that systemd receives at time r sets the deadline to the later of the current deadline and r + 30 s. Early messages leave the original deadline in force: with systemd's documented 90 s, a message received at 15 s leaves 75 s. Once the extensions overtake the base deadline and the messages arrive on schedule, the deadline stays 15–30 s ahead (**inference** from the two sources). The implementation calls `threadPool.scheduleWithFixedDelay` with a callback that only sends `EXTEND_TIMEOUT_USEC=30000000` and logs a failed send. The task is cancelled in `onNodeStarted` after `READY=1` ([PR #49784 diff](https://github.com/elastic/elasticsearch/pull/49784/files)).
 
 ### 3.3 Heartbeat versus progress
 
@@ -248,7 +248,7 @@ The AWS Builders' Library gives a simple rule for timeouts: "we choose an accept
 2. **Record killed starts too, as right-censored.** This is the trap in the method (**inference**). If a fixed deadline kills every start at 30 s, the observed start times never exceed 30 s, and the measured p99 looks reassuring. In the simulation at 16 sessions, the median successful attempt under the fixed deadline took 23–28 s (seeds 1–5). In the same bursts under progress-based extension, where nothing is killed, the median start took 27–32 s. The fixed policy's data simply lacks every start slower than 30 s. Log "killed at 30 s, not finished" so the tail is visible, and run measurement with the deadline relaxed.
 3. **Group by load bucket** (for example, concurrent starts 1, 2–4, 5–8, more) and compute percentiles per bucket. The ceiling should come from the heavy bucket's p99.9 plus padding.
 4. **Size the stall window from gaps, not totals.** Measure the time between consecutive progress signals during healthy starts, including known waiting phases. The stall window is a high percentile of that gap, plus padding. It is far shorter than the total start time and unaffected by queueing, so it can stay tight.
-5. **Check the ceiling and the queue separately.** Say a start needs about W CPU-seconds, the machine has C cores, and admission allows k concurrent starts. Each admitted start then takes about W × k / C, and that per-start time is what the ceiling must cover. A burst of N starts drains in about N × W / C, which bounds total queue wait, not the ceiling. Example: 32 starts of 8 CPU-seconds on 4 cores, admitted 4 at a time. Each start takes about 8 s, well inside a 15 s ceiling, yet the burst still needs about 64 s, and the last session waits about 56 s in the queue. Without admission control (k = N), the per-start time becomes N × W / C. A ceiling below that for the largest burst you support cannot be met by construction.
+5. **Check the ceiling and the queue separately.** Say a start needs about W CPU-seconds, the machine has C cores, admission allows k concurrent starts, and, as in section 1.2's model, one start uses at most one core. Each admitted start then takes about W × max(1, k / C), and that per-start time is what the ceiling must cover (with C = 4, k = 2 and W = 8, that is 8 s, not 4 s). A burst of N starts needs at least N × W / C to drain. That is a lower bound at full load, which partial batches and unequal W make slower, and it bounds total queue wait, not the ceiling. Example: 32 starts of 8 CPU-seconds on 4 cores, admitted 4 at a time. Each start takes about 8 s, well inside a 15 s ceiling, yet the burst still needs about 64 s, and the last session waits about 56 s in the queue. Without admission control (k = N), the per-start time becomes about N × W / C once N exceeds C. A ceiling below that for the largest burst you support cannot be met by construction.
 6. **Re-measure after changes.** A runtime upgrade that adds startup work (an index build, a migration) shifts the distribution, as the Elasticsearch case shows.
 
 ## 7. Recommended Design for Agent Supervisors
@@ -261,18 +261,18 @@ The structure combines section 2's separation, section 3's lease semantics and s
 4. **Hard ceiling bounds everything.** The time since admission never exceeds the ceiling, however much progress is seen. This guards against heartbeat-style false progress (section 3.3) and busy-loop hangs. Choose it from the heavy-load bucket's p99.9 of start time (admission to READY), not from the idle case.
 5. **Configurable fallback.** For runtimes with no usable signal, the stall window collapses to a fixed `startup_timeout` (the current behavior). It is now one setting among several, with documented defaults and a validated range. Kubernetes' startup probe and ECS's `startPeriod` show the same shape: a bounded budget during startup only.
 6. **Admission control.** Limit concurrent STARTING and STOPPING sessions to a small multiple of the core count (a dying process tree still uses CPU and may hold the pane), queue the rest first in, first out, and start each session's clocks at admission. Report "queued" separately from "starting" so a waiting session is not mistaken for a hung one.
-7. **Restart policy that doesn't amplify.** After a deadline kill or an early exit, restart with full-jitter exponential backoff. Every restart takes a token from a per-machine budget. Reset the backoff only on READY (as gRPC resets on the SETTINGS frame). Count deadline kills separately from crashes: OTP's intensity rule exists to stop a process that "repeatedly dies for the same reason," and a load-induced timeout is a different cause. When the budget is empty, hold the restart, pause new starts, and tell the owner once. When tokens return, release held restarts in order and resume admission. Re-arm the alert after the next READY.
+7. **Restart policy that doesn't amplify.** After a deadline kill or an early exit, restart with full-jitter exponential backoff. Every restart takes a token from a per-machine budget. Reset the backoff only on READY (as gRPC resets on the SETTINGS frame). Count deadline kills separately from crashes: OTP's intensity rule exists to stop a process that "repeatedly dies for the same reason," and a load-induced timeout is a different cause. When the budget is empty, hold the restart, pause new starts, and tell the owner once. While any restart is held, a new failure joins the back of the held queue instead of taking a token. When tokens return, release held restarts in the order they were held and resume admission. Re-arm the alert after the next READY.
 8. **Make it observable.** For every start, record request time, admission time, queue wait, start time to READY, which signal kept it alive, the load context, and the end reason ("stalled," "ceiling," "crashed"). Also record when the budget held a restart. Those records feed the percentiles in section 6.
 
 The decision procedure, run on one monotonic clock:
 
 ```
 # Every event carries the monotonic time it was observed (e.t) and the attempt id of the process
-# tree that produced it (e.gen). Never use wall-clock time. GRACE is a multiple of P.
+# tree that produced it (e.gen). Never use wall-clock time. GRACE and KILL_WAIT are multiples of P.
 deadline(s) = min(s.last_progress + STALL, s.admitted_at + CEILING)
 
 admit(s, now):        # FIFO; only while fewer than K sessions are STARTING or STOPPING and none is HELD
-    s.gen += 1; spawn a process tree tagged with s.gen
+    s.gen += 1; s.stuck = false; spawn a process tree tagged with s.gen
     s.phase = STARTING; s.admitted_at = now; s.last_progress = now
 
 tick(now):            # every P seconds
@@ -284,9 +284,11 @@ tick(now):            # every P seconds
         elif e is PROGRESS: s.last_progress = e.t
     for s in STARTING sessions with now >= deadline(s):
         stop(s, "ceiling" if s.admitted_at + CEILING <= s.last_progress + STALL else "stalled", now)
-    for s in STOPPING sessions:
+    for s in STOPPING sessions:       # the slot stays taken until the tree is empty or the owner frees it
         if no PIDs remain in s's process group or cgroup: fail(s, now)
-        elif now >= s.stop_at + GRACE: signal the tree with KILL   # repeated each tick until reaped
+        elif now >= s.stop_at + GRACE:
+            signal the tree with KILL                                  # repeated each tick
+            if now >= s.stop_at + GRACE + KILL_WAIT and not s.stuck: s.stuck = true; alert_owner(s)
     while a session is HELD and budget.take(now): move the oldest HELD session to BACKOFF (jittered delay)
     move BACKOFF sessions whose delay has passed to QUEUED; admit while allowed
 
@@ -295,27 +297,29 @@ stop(s, reason, now):
 
 fail(s, now):         # only once the tree is gone
     record(s, s.reason); s.failures += 1
-    if budget.take(now): s.phase = BACKOFF; s.due = now + uniform(0, min(CAP, BASE * 2^(s.failures - 1)))
-    else:                s.phase = HELD; if not alerted: alert_owner(); alerted = true
+    if no session is HELD and budget.take(now):
+        s.phase = BACKOFF; s.due = now + uniform(0, min(CAP, BASE * 2^(s.failures - 1)))
+    else: s.phase = HELD (at the back); if not alerted: alert_owner(); alerted = true
 ```
 
 What the procedure pins down:
 
 - **Event time, not processing time.** An event counts only if it is stamped before the deadline in force at that moment. A READY or an output line stamped at or after the deadline is dropped, even when it is processed in the same tick that kills. A late READY therefore cannot revive an expired window, and late output cannot extend one. Applying events in timestamp order makes the outcome independent of arrival order within a tick.
-- **Sampling error is bounded and one-sided.** The kill fires at the first tick at or after the deadline, so up to P late, never early. Signals that are themselves sampled, such as CPU time, are stamped with the sample time. That can be up to P after the activity, so the effective stall window runs from STALL to STALL + P. Keep P well below STALL.
+- **Each delay is bounded separately.** From real activity to its observation stamp: up to P for sampled signals (CPU time, pane polling), about 0 for events pushed and stamped on arrival. From that stamp to the logical deadline: exactly STALL. From the deadline to TERM: up to P, since TERM goes out at the first tick at or after the deadline, never early. Activity to TERM is therefore at most STALL + 2P for sampled signals and STALL + P for pushed ones. With P = 5 s and STALL = 32 s, activity at 1 s sampled at 5 s sets the deadline to 37 s and TERM goes out at 40 s: 39 s, within 42 s. Keep P well below STALL.
 - **Attempts are not interchangeable.** Events carry their attempt's id, so output or a READY from a killed attempt never counts for the next one.
-- **A kill takes time.** TERM, then KILL after GRACE; the slot frees only when no PIDs are left, so no restart runs beside a dying tree. An attempt holds its slot for at most deadline + P + GRACE, plus the reap time after KILL. A tree that survives KILL, such as a process stuck in uninterruptible I/O, keeps its slot; tell the owner instead of freeing it, since freeing it would bring the overlap back.
+- **A kill takes time.** TERM, then KILL after GRACE; the slot frees only when no PIDs are left, so no restart runs beside a dying tree. A tree that dies holds its slot for at most deadline + P + GRACE, plus the reap time after KILL. If PIDs remain at stop + GRACE + KILL_WAIT (a process stuck in uninterruptible I/O, say), the session is marked stuck and the owner is alerted once for that attempt. KILL keeps being re-sent and the slot stays taken until no PIDs remain, which then calls fail(), or until the owner intervenes; freeing it sooner would bring the overlap back.
 - **Crashes are not timeouts.** An exit before READY stops the attempt at once as "crashed" (the rest of the tree is reaped first), instead of running into the stall window and being miscounted.
 
-Test it with a fake clock rather than a real runtime. I transliterated the procedure into Python (a temporary script, not published) and replayed it against eleven scenarios, and it handled all of them as intended:
+Test it with a fake clock rather than a real runtime. I transliterated the procedure into Python (a temporary script, not published) and replayed it against fourteen scenarios, and it handled all of them as intended:
 
 - **Late READY:** with a 300 s ceiling and 5 s ticks, a READY stamped at 302 s is dropped and the kill fires at 300 s (at 303 s with ticks offset by 3 s, still dropping that READY).
 - **Late signals after a stall:** a READY that arrives after a 30 s stall is dropped, and output stamped after the stall deadline cannot renew the window.
 - **Real progress and real hangs:** a slow start that keeps progressing reaches RUNNING. A silent hang is killed at the stall window, a heartbeat-only hang at the ceiling, and an early exit is recorded as a crash at the next tick.
 - **Bursts and the budget:** a burst of 10 starts with an admission limit of 4 and a 15 s ceiling queues without kills. When the budget runs out, restarts are held and one alert is sent; when tokens return, starts resume and reach READY, and the backoff resets.
 - **Stale attempts and slow kills:** a READY or output from a killed attempt is dropped, and a tree that ignores TERM gets KILL at GRACE and holds its slot until reaped.
+- **Token order, stuck trees and delays:** when one token returns in the tick a second session's tree empties, the session already held gets it. A tree that survives KILL raises one alert, keeps its slot, and nothing else is admitted until its PIDs go. The sampling example above sends TERM at 40 s.
 
-A version without attempt ids or a STOPPING phase passes the first nine and fails the last two: it counts the stale READY, lets stale output stretch the new window from 60 s to 80 s, and admits a new start beside the dying tree. A plainer skeleton (READY checked first, no event timestamps, ceiling from spawn) fails five of the first nine.
+A version without attempt ids or a STOPPING phase fails the two stale-and-slow-kill scenarios: it counts the stale READY, lets stale output stretch the new window from 60 s to 80 s, and admits a new start beside the dying tree. Without the held-first rule and KILL_WAIT, the fresh failure takes the token while the held session waits, and the stuck tree gets KILL every tick with no alert. A plainer skeleton (READY checked first, no event timestamps, ceiling from spawn) fails five of the first nine.
 
 ## 8. What I Could Not Confirm
 
