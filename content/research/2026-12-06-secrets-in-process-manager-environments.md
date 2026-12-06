@@ -222,39 +222,56 @@ If secrets have ever been in PM2's environment, treat them as exposed to anythin
 
 1. Move the secrets to files (5.1) and remove them from the ecosystem file and from the shell that starts PM2.
 2. Run PM2 7.1.2 or later if you want `filter_env: true` to work, and declare what the app needs in `env`. Then for each app: `pm2 delete` and start it again, because the changelog says an app "keeps the shell env it already received" otherwise.
-3. Before saving, `chmod 600` the existing `dump.pm2` and `dump.pm2.bak` in `$PM2_HOME` (or `~/.pm2`), and run the save as `(umask 077 && pm2 save)`. The save runs in the CLI process and copies the old dump to the backup with `writeFileSync` and no mode ([source](https://github.com/Unitech/pm2/blob/v7.1.4/lib/API/Startup.js#L469-L489)), so a backup it creates takes the caller's umask, while an existing file keeps its mode; a `chmod` after the save would leave the old, secret-bearing copy readable in between. Check that it reported saving rather than skipping: with no app processes it leaves the old dump in place unless given `--force`, and a failed backup write does not stop it (section 1.3).
-4. Verify the new primary before anything else. Its modification time (`stat`) must be from this save, and the credentials you moved out must be gone. A name scan cannot show that: a password inside `DATABASE_URL` matches none of the patterns in section 8, while the recommended `BOT_TOKEN_FILE` does. Check the specific keys and values instead:
+3. Before saving, keep a protected copy of the current primary as the baseline to verify against, and protect the files the save will touch:
 
    ```bash
-   # Run after the save and before deleting dump.pm2.bak. List the apps that must
-   # be in the dump and the variables you moved out; the old values are taken from
-   # the backup in memory and only counts are printed.
-   APPS='api worker' OLD_KEYS='BOT_TOKEN DATABASE_URL' node -e '
+   D=${PM2_HOME:-$HOME/.pm2}
+   install -m 600 "$D/dump.pm2" "$D/dump.pm2.baseline"   # the pre-change dump, mode 0600
+   chmod 600 "$D/dump.pm2"; [ -e "$D/dump.pm2.bak" ] && chmod 600 "$D/dump.pm2.bak"
+   (umask 077 && pm2 save)
+   ```
+
+   The save runs in the CLI process and copies the old dump to the backup with `writeFileSync` and no mode ([source](https://github.com/Unitech/pm2/blob/v7.1.4/lib/API/Startup.js#L469-L489)), so a backup it creates takes the caller's umask, while an existing file keeps its mode; a `chmod` after the save would leave the old, secret-bearing copy readable in between. Check that it reported saving rather than skipping: with no app processes it leaves the old dump in place unless given `--force`, and a failed backup write does not stop it (section 1.3). That last point is why the check below uses the baseline you copied, not `dump.pm2.bak`: a fresh primary does not prove the backup is the pre-change dump.
+4. Verify the new primary before anything else. Its modification time (`stat`) must be from this save, and the credentials you moved out must be gone. A name scan cannot show that: a password inside `DATABASE_URL` matches none of the patterns in section 8, while the recommended `BOT_TOKEN_FILE` does. Check every moved app and key against the baseline instead:
+
+   ```bash
+   # Run after the save, before deleting anything. CHECK lists every app:KEY pair
+   # you moved out; VALUES_FILE (optional, mode 0600) lists one credential per line
+   # that must also be gone on its own, such as a password that sat inside a URL.
+   CHECK='api:BOT_TOKEN api:DATABASE_URL' VALUES_FILE= node -e '
      const fs = require("fs"), dir = process.env.PM2_HOME || require("os").homedir() + "/.pm2";
      const isObj = x => x !== null && typeof x === "object" && !Array.isArray(x);
      const load = f => { try { const a = JSON.parse(fs.readFileSync(f, "utf8"));
        if (Array.isArray(a) && a.every(isObj)) return a; } catch {}
        console.error("FAILED: cannot parse " + f); process.exit(2); };
-     const cur = load(dir + "/dump.pm2"), old = load(dir + "/dump.pm2.bak");
-     const keys = process.env.OLD_KEYS.split(/\s+/).filter(Boolean);
-     const apps = process.env.APPS.split(/\s+/).filter(Boolean);
-     const vars = r => [r, isObj(r.env) ? r.env : {}];      // top level and env
-     const oldVals = new Set();
-     for (const r of old) for (const v of vars(r)) for (const k of keys)
-       if (typeof v[k] === "string" && v[k] !== "") oldVals.add(v[k]);
+     const base = load(dir + "/dump.pm2.baseline"), cur = load(dir + "/dump.pm2");
+     const pairs = process.env.CHECK.split(/\s+/).filter(Boolean)
+       .map(p => [p.slice(0, p.lastIndexOf(":")), p.slice(p.lastIndexOf(":") + 1)]);
+     const recs = (dump, app) => dump.filter(r => r.name === app)
+       .flatMap(r => [r, isObj(r.env) ? r.env : {}]);          // top level and env
+     const vals = new Set(); let incomplete = 0, apps = 0, keys = 0;
+     for (const [app, key] of pairs) {
+       const v = recs(base, app).map(o => o[key]).filter(x => typeof x === "string" && x !== "");
+       if (v.length === 0) incomplete++; else v.forEach(x => vals.add(x));
+       if (recs(cur, app).length === 0) apps++;
+       if (recs(cur, app).some(o => key in o)) keys++;
+     }
+     if (process.env.VALUES_FILE) { let t = "";
+       try { t = fs.readFileSync(process.env.VALUES_FILE, "utf8"); }
+       catch { console.error("FAILED: cannot read VALUES_FILE"); process.exit(2); }
+       t.split("\n").filter(Boolean).forEach(x => vals.add(x)); }
      const strs = []; const walk = x => { if (typeof x === "string") strs.push(x);
        else if (x && typeof x === "object") Object.values(x).forEach(walk); };
      walk(cur);
-     const missing = apps.filter(a => !cur.some(r => r.name === a)).length;
-     const keyHits = cur.reduce((n, r) => n + vars(r).filter(v => keys.some(k => k in v)).length, 0);
-     const valHits = [...oldVals].filter(v => strs.some(s => s.includes(v))).length;
-     console.log(`apps missing: ${missing}; old keys present: ${keyHits}; ` +
-       `old values found in backup: ${oldVals.size}; old values still in dump: ${valHits}`);
-     process.exit(missing || keyHits || valHits || oldVals.size === 0 ? 1 : 0);'
+     const hits = [...vals].filter(v => strs.some(s => s.includes(v))).length;
+     console.log(`pairs: ${pairs.length}; not in baseline: ${incomplete}; app missing: ${apps}; ` +
+       `key still present: ${keys}; old values still in dump: ${hits}`);
+     if (pairs.length === 0 || incomplete) { console.log("INCOMPLETE: verification did not cover every pair"); process.exit(3); }
+     process.exit(apps || keys || hits ? 1 : 0);'
    ```
 
-   It prints counts only and fails if an expected app is missing, an old key is still present, an old value appears anywhere in the new dump (including inside another variable, such as a connection URL), or the backup holds none of the old values. That last case means the backup is not the pre-change dump (for example after a second save), so the value check could not run; check the values another way before going on. **Tested** with throwaway dumps: a clean dump passed; a leftover `DATABASE_URL`, the same password moved under a new name, a missing app, a backup without the old values and a truncated file each failed, and no fixture value was printed. Keep the section 8 name scan as a separate heuristic.
-5. Only after that, delete `dump.pm2.bak`, and only after that rely on `pm2 resurrect` or the boot unit, which fall back to the `.bak` when the primary cannot be read. A file PM2 creates later, such as the next `.bak`, gets the umask of whoever runs that save, so keep `umask 077` for PM2 commands or recheck with `stat -c %a`. If the PM2 daemon itself was started from a shell holding secrets, restart the daemon from a clean environment, because its `/proc/<pid>/environ` keeps them. `pm2 kill` followed by a start from a clean shell does that. I did not run these commands against a live instance; stage them in a maintenance window.
+   It prints counts only. For each `app:KEY` pair it takes the old value from that app's record in the baseline; a pair with no value there means the baseline cannot vouch for it, and the script reports `INCOMPLETE` and exits 3 rather than passing. Otherwise it fails (exit 1) if a listed app is missing from the new dump, a listed key is still set for its app, or any old value appears anywhere in the new dump, including under another name or inside a longer string. The value check compares each whole recorded value. When the old value was a composite, such as a connection URL with the password inside it, a copy of just the password under a new name does not contain the whole URL and is not caught; put each embedded credential on its own line in `VALUES_FILE` (or check it separately) so it is searched for by itself. **Tested** with throwaway dumps: a clean dump passed; a leftover key, a value moved under a new name, a missing app and an unreadable file each failed; a baseline missing one listed pair reported `INCOMPLETE`; a password copied out of a URL passed without `VALUES_FILE` and failed with it; no fixture value was printed. Keep the section 8 name scan as a separate heuristic.
+5. Only after that, delete `dump.pm2.baseline` and `dump.pm2.bak`, both of which hold the old secrets, and only after that rely on `pm2 resurrect` or the boot unit, which fall back to the `.bak` when the primary cannot be read. A file PM2 creates later, such as the next `.bak`, gets the umask of whoever runs that save, so keep `umask 077` for PM2 commands or recheck with `stat -c %a`. If the PM2 daemon itself was started from a shell holding secrets, restart the daemon from a clean environment, because its `/proc/<pid>/environ` keeps them. `pm2 kill` followed by a start from a clean shell does that. I did not run these commands against a live instance; stage them in a maintenance window.
 6. Make health checks and dashboards use a field allowlist. If something calls `pm2 jlist`, it should select `name`, `pm_id`, `pm2_env.status`, `pm2_env.restart_time` and `pid` and discard the rest before logging, because raw `jlist` output in a log is a copy of every secret.
 7. Rotate. Removing a value from the supervisor does not un-expose it. See the rotate-first reasoning in the related secrets-in-memory article.
 
