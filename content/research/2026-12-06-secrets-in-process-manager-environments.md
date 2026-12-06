@@ -226,12 +226,18 @@ If secrets have ever been in PM2's environment, treat them as exposed to anythin
 
    ```bash
    D=${PM2_HOME:-$HOME/.pm2}
-   install -m 600 "$D/dump.pm2" "$D/dump.pm2.baseline"   # the pre-change dump, mode 0600
-   chmod 600 "$D/dump.pm2"; [ -e "$D/dump.pm2.bak" ] && chmod 600 "$D/dump.pm2.bak"
-   (umask 077 && pm2 save)
+   if [ -e "$D/dump.pm2.baseline" ]; then
+     echo "STOP: $D/dump.pm2.baseline exists; verify with it or remove it first" >&2
+   elif install -m 600 "$D/dump.pm2" "$D/dump.pm2.baseline" &&   # pre-change dump, 0600
+        chmod 600 "$D/dump.pm2" &&
+        { [ ! -e "$D/dump.pm2.bak" ] || chmod 600 "$D/dump.pm2.bak"; }; then
+     (umask 077 && pm2 save) || echo "STOP: pm2 save failed" >&2
+   else
+     echo "STOP: baseline copy or chmod failed; nothing saved" >&2
+   fi
    ```
 
-   The save runs in the CLI process and copies the old dump to the backup with `writeFileSync` and no mode ([source](https://github.com/Unitech/pm2/blob/v7.1.4/lib/API/Startup.js#L469-L489)), so a backup it creates takes the caller's umask, while an existing file keeps its mode; a `chmod` after the save would leave the old, secret-bearing copy readable in between. Check that it reported saving rather than skipping: with no app processes it leaves the old dump in place unless given `--force`, and a failed backup write does not stop it (section 1.3). That last point is why the check below uses the baseline you copied, not `dump.pm2.bak`: a fresh primary does not prove the backup is the pre-change dump.
+   The save runs only if a fresh baseline was written and every permission change succeeded; a missing `.bak` is normal, but a `.bak` that exists and cannot be set to 0600 stops it, because PM2's overwrite would keep its old mode. An existing baseline from an earlier attempt is never overwritten. **Tested** with a stand-in for `pm2` that performs the same two `writeFileSync` calls: with and without an existing backup, all three files ended at 0600; a failing `install`, a failing `chmod` on the backup and a leftover baseline each stopped before the save was called (the previous version of this block called it in both injected cases). The save runs in the CLI process and copies the old dump to the backup with `writeFileSync` and no mode ([source](https://github.com/Unitech/pm2/blob/v7.1.4/lib/API/Startup.js#L469-L489)), so a backup it creates takes the caller's umask, while an existing file keeps its mode; a `chmod` after the save would leave the old, secret-bearing copy readable in between. Check that it reported saving rather than skipping: with no app processes it leaves the old dump in place unless given `--force`, and a failed backup write does not stop it (section 1.3). That last point is why the check below uses the baseline you copied, not `dump.pm2.bak`: a fresh primary does not prove the backup is the pre-change dump.
 4. Verify the new primary before anything else. Its modification time (`stat`) must be from this save, and the credentials you moved out must be gone. A name scan cannot show that: a password inside `DATABASE_URL` matches none of the patterns in section 8, while the recommended `BOT_TOKEN_FILE` does. Check every moved app and key against the baseline instead:
 
    ```bash
