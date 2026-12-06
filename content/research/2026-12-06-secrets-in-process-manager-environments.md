@@ -62,10 +62,12 @@ PM2's documentation describes `filter_env` as filtering "the environment of the 
 
 | `filter_env` value | 7.1.2 and later | 7.0.1 and earlier |
 |---|---|---|
-| `true` | Keep only a base set. On Linux: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TZ`, `TMPDIR`, `PM2_HOME`, `LANG`, `LANGUAGE` and these named locale variables: `LC_ALL`, `LC_CTYPE`, `LC_COLLATE`, `LC_MESSAGES`, `LC_MONETARY`, `LC_NUMERIC`, `LC_TIME`, `LC_ADDRESS`, `LC_IDENTIFICATION`, `LC_MEASUREMENT`, `LC_NAME`, `LC_PAPER`, `LC_TELEPHONE`. There is no `LC_*` wildcard (the source comment says locales are listed one by one because ssh can forward `LC_*`), and Windows has its own list. In cluster mode the same filter also removes what the worker would otherwise inherit from the daemon's environment. | **No effect.** All shell variables, including a test `OPENAI_API_KEY` and `MY_TOKEN`, reached the app. |
+| `true` | Keep only a base set of names (listed below the table). In cluster mode the same filter also removes what the worker would otherwise inherit from the daemon's environment. | **No effect.** All shell variables, including a test `OPENAI_API_KEY` and `MY_TOKEN`, reached the app. |
 | `"NAME"` | Drop exactly that variable. | Dropped (the string branch worked). |
 | `["KEY", "TOKEN"]` | Drop every variable whose name contains one of the strings. Matching is `key.includes(pattern)`, so it is case-sensitive: `["KEY"]` does not drop `api_key`. | The same substring behavior. |
 | Not set | Everything is inherited. | Everything is inherited. |
+
+The 7.1.2+ base set on Linux is `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TZ`, `TMPDIR`, `PM2_HOME`, `LANG`, `LANGUAGE` and these named locale variables: `LC_ALL`, `LC_CTYPE`, `LC_COLLATE`, `LC_MESSAGES`, `LC_MONETARY`, `LC_NUMERIC`, `LC_TIME`, `LC_ADDRESS`, `LC_IDENTIFICATION`, `LC_MEASUREMENT`, `LC_NAME`, `LC_PAPER`, `LC_TELEPHONE`. There is no `LC_*` wildcard (the source comment says locales are listed one by one because ssh can forward `LC_*`), and Windows has its own list.
 
 The reason `true` did nothing is visible in the 7.0.1 source. The code that applies the filter is guarded by `app.filter_env.length > 0`, and a boolean has no length, so the branch that would return an empty environment for `true` is unreachable. The [7.1.2 changelog](https://github.com/Unitech/pm2/blob/v7.1.2/CHANGELOG.md) (the same `CHANGELOG.md` ships in the 7.1.2 npm package) confirms it: its entry for `filter_env: true` says it "works again (ignored since 4.4.1)". It also lists two follow-on notes that matter for secrets already persisted. Apps with `filter_env: true` "no longer inherit other shell variables (NODE_ENV, NODE_OPTIONS, HTTP_PROXY...)", so those have to be declared in `env`. And "An app keeps the shell env it already received when the filter comes later", which the entry says covers apps started before 7.1.2 or without `filter_env`, including those restored from `dump.pm2`; the remedy it gives is `pm2 delete` and a fresh start.
 
@@ -220,9 +222,41 @@ If secrets have ever been in PM2's environment, treat them as exposed to anythin
 
 1. Move the secrets to files (5.1) and remove them from the ecosystem file and from the shell that starts PM2.
 2. Run PM2 7.1.2 or later if you want `filter_env: true` to work, and declare what the app needs in `env`. Then for each app: `pm2 delete` and start it again, because the changelog says an app "keeps the shell env it already received" otherwise.
-3. Run `pm2 save` and check that it reported saving rather than skipping: with no app processes it leaves the old dump in place unless given `--force`, and a failed backup write does not stop it (section 1.3). Then verify the primary before anything else, in `$PM2_HOME` if that is set and `~/.pm2` otherwise: its modification time (`stat`) must be from this save, and the names-only parser in section 8 must find no credential-looking names in it. Only after that, delete `dump.pm2.bak` (the save copied the old, secret-bearing dump there), and only after that rely on `pm2 resurrect` or the boot unit, which fall back to the `.bak` when the primary cannot be read. Check the mode of both files with `stat -c %a` and `chmod 600` them. A mode set this way survives later saves, but a file PM2 creates anew, such as the next `.bak`, gets the umask default again. If the PM2 daemon itself was started from a shell holding secrets, restart the daemon from a clean environment, because its `/proc/<pid>/environ` keeps them. `pm2 kill` followed by a start from a clean shell does that. I did not run these commands against a live instance; stage them in a maintenance window.
-4. Make health checks and dashboards use a field allowlist. If something calls `pm2 jlist`, it should select `name`, `pm_id`, `pm2_env.status`, `pm2_env.restart_time` and `pid` and discard the rest before logging, because raw `jlist` output in a log is a copy of every secret.
-5. Rotate. Removing a value from the supervisor does not un-expose it. See the rotate-first reasoning in the related secrets-in-memory article.
+3. Before saving, `chmod 600` the existing `dump.pm2` and `dump.pm2.bak` in `$PM2_HOME` (or `~/.pm2`), and run the save as `(umask 077 && pm2 save)`. The save runs in the CLI process and copies the old dump to the backup with `writeFileSync` and no mode ([source](https://github.com/Unitech/pm2/blob/v7.1.4/lib/API/Startup.js#L469-L489)), so a backup it creates takes the caller's umask, while an existing file keeps its mode; a `chmod` after the save would leave the old, secret-bearing copy readable in between. Check that it reported saving rather than skipping: with no app processes it leaves the old dump in place unless given `--force`, and a failed backup write does not stop it (section 1.3).
+4. Verify the new primary before anything else. Its modification time (`stat`) must be from this save, and the credentials you moved out must be gone. A name scan cannot show that: a password inside `DATABASE_URL` matches none of the patterns in section 8, while the recommended `BOT_TOKEN_FILE` does. Check the specific keys and values instead:
+
+   ```bash
+   # Run after the save and before deleting dump.pm2.bak. List the apps that must
+   # be in the dump and the variables you moved out; the old values are taken from
+   # the backup in memory and only counts are printed.
+   APPS='api worker' OLD_KEYS='BOT_TOKEN DATABASE_URL' node -e '
+     const fs = require("fs"), dir = process.env.PM2_HOME || require("os").homedir() + "/.pm2";
+     const isObj = x => x !== null && typeof x === "object" && !Array.isArray(x);
+     const load = f => { try { const a = JSON.parse(fs.readFileSync(f, "utf8"));
+       if (Array.isArray(a) && a.every(isObj)) return a; } catch {}
+       console.error("FAILED: cannot parse " + f); process.exit(2); };
+     const cur = load(dir + "/dump.pm2"), old = load(dir + "/dump.pm2.bak");
+     const keys = process.env.OLD_KEYS.split(/\s+/).filter(Boolean);
+     const apps = process.env.APPS.split(/\s+/).filter(Boolean);
+     const vars = r => [r, isObj(r.env) ? r.env : {}];      // top level and env
+     const oldVals = new Set();
+     for (const r of old) for (const v of vars(r)) for (const k of keys)
+       if (typeof v[k] === "string" && v[k] !== "") oldVals.add(v[k]);
+     const strs = []; const walk = x => { if (typeof x === "string") strs.push(x);
+       else if (x && typeof x === "object") Object.values(x).forEach(walk); };
+     walk(cur);
+     const missing = apps.filter(a => !cur.some(r => r.name === a)).length;
+     const keyHits = cur.reduce((n, r) => n + vars(r).filter(v => keys.some(k => k in v)).length, 0);
+     const valHits = [...oldVals].filter(v => strs.some(s => s.includes(v))).length;
+     console.log(`apps missing: ${missing}; old keys present: ${keyHits}; ` +
+       `old values found in backup: ${oldVals.size}; old values still in dump: ${valHits}`);
+     process.exit(missing || keyHits || valHits || oldVals.size === 0 ? 1 : 0);'
+   ```
+
+   It prints counts only and fails if an expected app is missing, an old key is still present, an old value appears anywhere in the new dump (including inside another variable, such as a connection URL), or the backup holds none of the old values. That last case means the backup is not the pre-change dump (for example after a second save), so the value check could not run; check the values another way before going on. **Tested** with throwaway dumps: a clean dump passed; a leftover `DATABASE_URL`, the same password moved under a new name, a missing app, a backup without the old values and a truncated file each failed, and no fixture value was printed. Keep the section 8 name scan as a separate heuristic.
+5. Only after that, delete `dump.pm2.bak`, and only after that rely on `pm2 resurrect` or the boot unit, which fall back to the `.bak` when the primary cannot be read. A file PM2 creates later, such as the next `.bak`, gets the umask of whoever runs that save, so keep `umask 077` for PM2 commands or recheck with `stat -c %a`. If the PM2 daemon itself was started from a shell holding secrets, restart the daemon from a clean environment, because its `/proc/<pid>/environ` keeps them. `pm2 kill` followed by a start from a clean shell does that. I did not run these commands against a live instance; stage them in a maintenance window.
+6. Make health checks and dashboards use a field allowlist. If something calls `pm2 jlist`, it should select `name`, `pm_id`, `pm2_env.status`, `pm2_env.restart_time` and `pid` and discard the rest before logging, because raw `jlist` output in a log is a copy of every secret.
+7. Rotate. Removing a value from the supervisor does not un-expose it. See the rotate-first reasoning in the related secrets-in-memory article.
 
 ### 5.4 Separate OS users
 
@@ -294,6 +328,10 @@ The measures above defend different things. A compact way to keep them straight:
 These commands print names and counts only, never values.
 
 ```bash
+#!/usr/bin/env bash
+# Save as audit.sh and run: bash audit.sh. Exits non-zero if a check could not run.
+set -o pipefail; rc=0
+
 # 1. Which of my processes carry credential-looking variable names?
 #    Counts only processes whose real, effective and saved UIDs are all mine.
 me=$(id -u); owned=0; readable=0; unreadable=0; vanished=0; flagged=0
@@ -319,33 +357,46 @@ done
 echo "owned=$owned readable=$readable unreadable=$unreadable vanished=$vanished flagged=$flagged"
 
 # 2. PM2's saved files: mode, modification time, and credential-looking
-#    variable names (names only: the JSON is parsed, values are never printed)
+#    variable names (the JSON is parsed; values are never printed, and a
+#    file that cannot be parsed is reported without its contents)
 for f in "${PM2_HOME:-$HOME/.pm2}/dump.pm2" "${PM2_HOME:-$HOME/.pm2}/dump.pm2.bak"; do
-  [ -f "$f" ] || continue
-  stat -c '%a %y %n' "$f"
-  node -e '
-    const apps = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    for (const app of Array.isArray(apps) ? apps : []) {
+  [ -e "$f" ] || continue
+  stat -c '%a %y %n' "$f" || rc=1
+  out=$(node -e '
+    let apps = null;
+    try { apps = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); } catch {}
+    const isObj = x => x !== null && typeof x === "object" && !Array.isArray(x);
+    if (!Array.isArray(apps) || !apps.every(isObj)) process.exit(2);   // details withheld
+    for (const app of apps) {
       const names = new Set(Object.keys(app));          // flattened record
-      if (app.env && typeof app.env === "object") Object.keys(app.env).forEach(k => names.add(k));
+      if (isObj(app.env)) Object.keys(app.env).forEach(k => names.add(k));
       for (const k of names) if (/KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/.test(k)) console.log(JSON.stringify(k));
-    }' "$f" | sort | uniq -c
+    }' "$f" 2>/dev/null) || { echo "FAILED: $f is not a readable PM2 dump" >&2; rc=1; continue; }
+  [ -z "$out" ] || printf '%s\n' "$out" | sort | uniq -c
 done
 
-# 3. A tmux server's global environment (names only; -s escapes quotes in values,
-#    so only a real closing quote can precede "; export NAME;")
-tmux show-environment -g -s |
-  sed -nE 's/^(.*[^\\])?"; export ([A-Za-z_][A-Za-z0-9_]*);$/\2/p' | grep -E 'KEY|TOKEN|SECRET|PASSWORD'
+# 3. A tmux server's global environment (names only). -s prints shell code
+#    (NAME="value"; export NAME; or unset NAME;) with \ " $ ` escaped;
+#    a value may still span lines, so parse whole records, not lines.
+tmux show-environment -g -s | node -e '
+  const s = require("fs").readFileSync(0, "utf8");
+  const rec = /(?:([^="\n]+)="(?:[^"\\]|\\[\s\S])*"; export \1;|unset [^;\n]+;)\n/y;
+  while (rec.lastIndex < s.length) {
+    const m = rec.exec(s);
+    if (!m) { console.error("FAILED: unexpected show-environment output"); process.exit(2); }
+    if (m[1] && /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/.test(m[1])) console.log(m[1]);
+  }' || { echo "FAILED: tmux check" >&2; rc=1; }
 
 # 4. Kernel setting that decides whether same-user memory reads are possible
-cat /proc/sys/kernel/yama/ptrace_scope
+cat /proc/sys/kernel/yama/ptrace_scope || rc=1
+exit $rc
 ```
 
-The first command is how I got the figures in section 4. It runs in bash, counts only processes whose real, effective and saved UIDs are all yours, skips the shell running it, and reports how many processes refused the read (for example non-dumpable ones) or exited during the scan. It reads each NUL-terminated record whole and takes the name before the first `=`, so a value that contains a newline followed by something like `FOO_TOKEN=...` cannot produce a fake name. The second parses the JSON and prints only the property names of each saved app record and of its `env` object, so a value is never printed even when it contains one of the patterns. **Tested** with throwaway processes, dump files and a private tmux server holding a fixture value: the previous versions of commands 1 to 3 (a `tr`/`cut` pipeline over `environ`, a regular expression over the dump, `cut` over `show-environment`) printed the fixture value or counted a name taken from inside a value; these versions did not. The patterns are plain substring matches, so harmless names that contain `KEY` (a keyring or keyboard setting, for example) are counted too. Read the list instead of trusting the count.
+The first command is how I got the figures in section 4. It runs in bash, counts only processes whose real, effective and saved UIDs are all yours, skips the shell running it, and reports how many processes refused the read (for example non-dumpable ones) or exited during the scan. It reads each NUL-terminated record whole and takes the name before the first `=`, so a value that contains a newline followed by something like `FOO_TOKEN=...` cannot produce a fake name. The second parses the JSON and prints only the property names of each saved app record and of its `env` object, so a value is never printed even when it contains one of the patterns; a file that cannot be read, is not JSON or is not an array of app records is reported by path only, with Node's error suppressed because it can quote the input. The third parses `show-environment -s` output record by record, honoring the escaping (a value ending in a backslash is printed as `\\` before the closing quote) and values that span lines, and stops with an error on anything it does not recognize. A check that cannot run makes the script exit non-zero instead of printing nothing. **Tested** with throwaway processes, dump files and a private tmux server holding fixture values: the earlier versions of these commands printed a fixture value, counted a name taken from inside a value, exited 0 after a parse failure that echoed part of the input, or missed a variable whose value ended in a backslash; these versions did not. The patterns are plain substring matches, so harmless names that contain `KEY` (a keyring or keyboard setting, for example) are counted too. Read the list instead of trusting the count.
 
 ## 9. What I could not verify
 
-- **Live PM2 behavior end to end.** I read the PM2 7.0.1, 7.1.2 and 7.1.4 npm packages (7.1.4 was the latest release at the time of writing; the cited files match the GitHub release tags) and ran their `filterShellEnv` and `prepareAppConf` functions directly, plus the 7.1.4 key classifier behind `Common.safeExtend` on a synthetic record. I did not start a PM2 daemon, so what `pm2 env`, `describe`, `jlist` and `pm2 save` print, the cluster-mode filtering, the empty-list skip and the continue-after-backup-failure path come from source, not from running them. The `filter_env: true` no-op on 7.0.1 was reproduced through `prepareAppConf`, not through a full `pm2 start`.
+- **Live PM2 behavior end to end.** I read the PM2 7.0.1, 7.1.2 and 7.1.4 npm packages (7.1.4 was the latest release at the time of writing; the cited files match the GitHub release tags) and ran their `filterShellEnv` and `prepareAppConf` functions directly, plus the 7.1.4 key classifier behind `Common.safeExtend` on a synthetic record. I did not start a PM2 daemon, so what `pm2 env`, `describe`, `jlist` and `pm2 save` print, the cluster-mode filtering, the empty-list skip, the continue-after-backup-failure path and the fact that the backup is written by the CLI process (so its umask applies) come from source, not from running them. The section 5.3 verification script was tested on throwaway dump files only. The `filter_env: true` no-op on 7.0.1 was reproduced through `prepareAppConf`, not through a full `pm2 start`.
 - **The default mode of `dump.pm2` and `dump.pm2.bak` on every platform.** The code passes no mode. I tested Node's behavior under `umask 022` directly, not through `pm2 save`: a new file gets 0644 and a rewritten existing file keeps its mode. The 0644 reports in downstream issues are consistent with that, but I did not verify those reports beyond the issue titles. The dump file on the host I used was 0600, so a different umask or a manual change is possible.
 - **`docker inspect`.** I did not confirm on my host that it prints a container's `Env`. The Docker documentation I cite makes the general point about exposure but does not mention `inspect` by name.
 - **systemd credentials end to end.** The credential behavior is quoted from `systemd.exec(5)` and read in the v255 source, including the mount-namespace and fallback paths. I could not start a transient unit with `LoadCredential=` because the host has no user systemd bus, so the permissions of the credentials directory, whether another process of the unit's UID can see it, and the user-manager case are unverified.
