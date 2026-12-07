@@ -42,10 +42,8 @@ Expiry rules are endpoint-specific. Google Drive, for example, documents non-exp
 
 ## What the agent should publish
 
-| What failed | Recovery for a complete result | What the agent can report |
-| --- | --- | --- |
-| Page position within a consistent inventory | Start a fresh inventory and keep its pages separate from the expired attempt | The result of one completed snapshot, or an incomplete inventory if the restart also fails |
-| Checkpoint for an ongoing local copy | Rebuild the affected scope using the provider's full-sync flow. Activate the complete replacement with its new checkpoint | Current state after resync, with any interval of unavailable history called out |
-| Checkpoint for a report that needs every transition | Recover from a retained audit or event log, if available | An explicit coverage gap if the required transitions cannot be replayed |
+- **Page position within a consistent inventory.** Start a fresh inventory and keep its pages separate from the expired attempt. Report the result of one completed snapshot, or mark the inventory incomplete if the restart also fails.
+- **Checkpoint for a read-only local view.** Rebuild the affected scope using the provider's full-sync flow and activate the complete replacement with its new checkpoint. Report current state after resync and identify any interval of unavailable history. A writable client with unsynced changes needs the provider's reconciliation flow. [OneDrive delta recovery](https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0#remarks)
+- **Checkpoint for a report that needs every transition.** Recover the missing transitions from a retained audit or event log if available. Report the coverage gap if the required transitions cannot be replayed.
 
 These are adapter design choices. In a database-backed agent, a transaction can make the replacement and its new checkpoint visible together. Where the endpoint provides a new checkpoint at the end of a full synchronization, wait for that completion signal. Where it exposes inventory and change feeds separately, follow the provider's documented handoff so that changes during the inventory are accounted for. Keep the agent's output tied to the completed read or rebuilt scope. A fresh baseline that closes a current-state question may still leave a historical one open.
