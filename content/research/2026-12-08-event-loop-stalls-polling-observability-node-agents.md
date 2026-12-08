@@ -198,20 +198,20 @@ External log rotation tools like `logrotate` offer two primary strategies, with 
 For a single-process Node.js dashboard, handling rotation **in-process** avoids relying on external `logrotate` cron schedules and eliminates the signal race during normal rotation (**Inference**):
 
 1. Track `bytesWritten` in memory (initialized from `fs.statSync(logPath).size` at startup, or `0` if the file does not exist).
-2. Serialize all writes and rotations through a single async queue so only one rotation can run at a time.
+2. Serialize all writes and rotations through a single async queue so only one rotation can run at a time, and enforce a per-record size cap (`MAX_RECORD_BYTES`, e.g., 64 KB—well below `MAX_BYTES`): truncate oversized fields or drop/summarize any single record above `MAX_RECORD_BYTES` so one giant line cannot breach the disk cap.
 3. When `bytesWritten + nextLineBytes > MAX_BYTES` (e.g., 10 MB):
-   - Buffer incoming lines in memory up to a hard cap (e.g., 256 lines).
+   - Buffer incoming lines in memory up to **both** a line cap and a byte cap (e.g., 256 lines and 256 KB total queued bytes).
    - Flush and close the current file descriptor.
    - Shift archives from highest to lowest (`slow.jsonl.4` -> deleted, `slow.jsonl.3` -> `slow.jsonl.4`, ..., `slow.jsonl` -> `slow.jsonl.1`) via `fs.promises.rename()`.
    - Open a fresh `slow.jsonl` with flags `'a'` (`O_APPEND`) and reset `bytesWritten = 0`.
    - Drain buffered lines into the new descriptor.
-4. Enforce a hard disk ceiling: `MAX_BYTES * (MAX_FILES + 1)` (e.g., `10 MB * 5 = 50 MB` total budget).
+4. With `MAX_RECORD_BYTES <= MAX_BYTES`, total retained size stays within `MAX_BYTES * (MAX_FILES + 1)` (e.g., `10 MB * 5 = 50 MB` hard disk budget).
 
 **Explicit failure policies (what gets dropped or retried):**
 
-- **Bounded queue overflow:** If more than 256 diagnostic lines arrive while rotation or disk I/O is in flight, drop excess lines and increment a `droppedLines` counter (emitted once space clears) rather than letting heap usage grow unbounded or blocking the event loop.
+- **Bounded queue overflow (lines or bytes):** If incoming diagnostic lines would exceed either the 256-line cap or the 256 KB byte cap while rotation or disk I/O is in flight, drop excess lines and increment a `droppedLines` counter (emitted once space clears) rather than letting heap usage grow unbounded or blocking the event loop.
 - **Failed `rename()` or failed reopen (`ENOSPC`, `EACCES`):** Log a rate-limited warning to `stderr`, shed new diagnostic lines into the drop counter, and retry reopening the log file on an exponential backoff timer. Diagnostic logging must fail open for the dashboard—never crash or stall request serving.
-- **Process crash (`SIGKILL` / OOM) with buffered lines:** Lines still sitting in the in-memory buffer or OS page cache are lost. That is an intentional trade-off for diagnostic telemetry: calling `fsync()` on every slow-request line would re-introduce blocking I/O on the exact thread you are protecting.
+- **Process crash (`SIGKILL` / OOM) vs machine crash or power loss:** A dashboard `SIGKILL` loses only lines still sitting in the Node.js **userspace** queue; bytes already accepted by the kernel via `write(2)` remain in the OS page cache and typically survive process exit. However, unsynced page-cache bytes can still be lost on a **system crash or power loss** unless flushed with `fsync(2)` (**Verified**, [Linux `fsync(2)`](https://man7.org/linux/man-pages/man2/fsync.2.html)). Skipping per-line `fsync(2)` is an intentional trade-off for diagnostic telemetry so logging does not re-introduce blocking disk I/O on the thread you are protecting.
 
 ## 4. Architectural Defenses Against Collector-Induced Stalls
 
@@ -250,7 +250,7 @@ Four findings jump straight out of the numbers (**Measured**):
 
 #### Reproducible Benchmark Script
 
-Save as `eld-bench.mjs` and run with `node eld-bench.mjs` (Node.js 20+). The helper below settles worker requests on `message`, `error`, unexpected `exit` (including exit code 0 without replying), and timeout, removes sibling listeners on completion, bounds both worker and HTTP poll waits, and cleans up workers, server, histogram, and temp file in `finally` (**Verified** against [Node.js `Worker` events](https://nodejs.org/api/worker_threads.html#class-worker)):
+Save as `eld-bench.mjs` and run with `node eld-bench.mjs` (Node.js 20+). Both workers keep an owner-level `error` listener attached until termination so a late error after a request timeout cannot crash the main process and skip `finally` cleanup; `waitForWorkerReply` settles on `message`, `error`, unexpected `exit` (including exit code 0 without replying), and timeout, terminates timed-out workers promptly, removes per-call listeners on completion, bounds both worker and HTTP poll waits, and cleans up workers, server, histogram, and temp file in `finally` (**Verified** against [Node.js `Worker` events](https://nodejs.org/api/worker_threads.html#class-worker)):
 
 ```javascript
 import http from 'node:http';
@@ -360,6 +360,14 @@ const pollerWorkerCode = `
   });
 `;
 
+function createOwnedWorker(code, options = {}) {
+  const w = new Worker(code, { eval: true, ...options });
+  // Keep an owner-level error listener until termination so a late worker
+  // error after a timeout never becomes an unhandled EventEmitter crash.
+  w.on('error', () => {});
+  return w;
+}
+
 function waitForWorkerReply(worker, sendFn, timeoutMs, label) {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -391,6 +399,7 @@ function waitForWorkerReply(worker, sendFn, timeoutMs, label) {
       if (settled) return;
       settled = true;
       cleanup();
+      worker.terminate().catch(() => {});
       reject(new Error(`${label} timed out after ${timeoutMs} ms`));
     }, timeoutMs);
 
@@ -429,6 +438,7 @@ async function runScenario(name, collectorFn) {
   let sleepTimer = null;
   let wakeSleep = null;
   let collectorErr = null;
+  let pw = null;
 
   const collectorLoop = (async () => {
     if (!collectorFn) return;
@@ -445,14 +455,14 @@ async function runScenario(name, collectorFn) {
     }
   })().catch((err) => {
     collectorErr = err;
+    running = false;
+    if (pw) pw.terminate().catch(() => {});
   });
 
-  let pw = null;
   let clientLatencies;
   let elu;
   try {
-    pw = new Worker(pollerWorkerCode, {
-      eval: true,
+    pw = createOwnedWorker(pollerWorkerCode, {
       workerData: { port, polls: 80, intervalMs: 25, reqTimeoutMs: 5000 },
     });
     clientLatencies = await waitForWorkerReply(pw, null, 15000, 'poller worker');
@@ -465,6 +475,8 @@ async function runScenario(name, collectorFn) {
     await collectorLoop;
     if (collectorErr) throw collectorErr;
     elu = performance.eventLoopUtilization(eluStart);
+  } catch (err) {
+    throw collectorErr ?? err;
   } finally {
     running = false;
     if (sleepTimer) {
@@ -505,7 +517,7 @@ try {
     `Fixture: ${LINE_COUNT} lines, ${bytes} bytes (${(bytes / 1e6).toFixed(2)} MB / ${(bytes / (1024 * 1024)).toFixed(2)} MiB)`
   );
 
-  worker = new Worker(collectorWorkerCode, { eval: true });
+  worker = createOwnedWorker(collectorWorkerCode);
   const collectWorker = (p, timeoutMs = 10000) =>
     waitForWorkerReply(worker, () => worker.postMessage(p), timeoutMs, 'collector worker');
 
@@ -528,13 +540,13 @@ try {
 
 Even inside a worker thread, re-reading and re-parsing an entire 45.87 MB JSONL log every 30 seconds wastes CPU and page-cache bandwidth (**Inference**). Agent session and usage logs are append-only until rotated. An incremental tailer reduces per-cycle work from `O(total_file_size)` to `O(new_bytes)`—if it avoids three classic file-tailing bugs:
 
-1. **Persist a cursor map** `{ [filePath]: { dev, ino, offset, partialLine } }`.
+1. **Persist a newline-aligned byte cursor** `{ [filePath]: { dev, ino, offset } }`.
 2. **Open first, then `stat` the open descriptor** (`const fh = await fs.promises.open(filePath, 'r')`, followed by `const stat = await fh.stat()` — **Verified**, [Node.js `FileHandle.stat()`](https://nodejs.org/api/fs.html#filehandlestatoptions)). Do **not** call `fs.promises.stat(filePath)` before `open(filePath)`: if rotation happens between `stat` and `open`, the tailer would apply the old file's offset to the replacement file and silently skip its prefix.
 3. **Compare identity and size on that descriptor:**
-   - **Rotation (`stat.dev !== cursor.dev || stat.ino !== cursor.ino`):** Handle the old inode's unread tail explicitly. If zero-gap tailing is required, either keep the previous `FileHandle` open until a new inode is detected and drain it to EOF before closing, or open `${filePath}.1`, verify via `fhOld.stat()` that its `(dev, ino)` matches `cursor`, and drain `[cursor.offset, oldStat.size)` before switching. If the tailer does not retain the old handle or inspect `.1`, document explicitly that lines appended to the old file between the last tick and rename are skipped. Then reset `offset = 0`, `partialLine = ''`, reset the UTF-8 decoder, and update `(dev, ino)`.
-   - **Truncation (`stat.size < cursor.offset` on the same inode):** Reset `offset = 0`, `partialLine = ''`, and reset the UTF-8 decoder.
+   - **Rotation (`stat.dev !== cursor.dev || stat.ino !== cursor.ino`):** Handle the old inode's unread tail explicitly, and be honest about the writer handoff. You can drain the old inode by keeping the previous `FileHandle` open until rotation is detected or by opening `${filePath}.1` and verifying via `fhOld.stat()` that its `(dev, ino)` matches `cursor`. However, **observing EOF once on the old inode does not guarantee zero gaps** if a writer still holds the old file descriptor open and appends lines afterward. Achieving zero gaps requires a writer handoff (for example, draining the old inode only after the writer has closed its old descriptor—via in-process coordination or a writer-emitted rotation marker/grace period); otherwise, document explicitly that late writes to an unclosed old descriptor may be missed. Once handled, reset `offset = 0` and update `(dev, ino)`.
+   - **Truncation (`stat.size < cursor.offset` on the same inode):** Reset `offset = 0`.
    - **No growth (`stat.size === cursor.offset`):** Close `fh` and return.
-4. **Decode fixed-size chunks safely across UTF-8 boundaries:** Read `[cursor.offset, stat.size)` in fixed byte chunks (e.g., 256 KB) using `fh.read()`, and pass each filled slice through a `StringDecoder('utf8')` from `node:string_decoder` (instead of calling `chunk.toString('utf8')` directly, which corrupts multi-byte UTF-8 characters split across a chunk boundary into replacement characters `U+FFFD`). Prepend `partialLine`, split on `\n`, parse all complete lines, save the trailing incomplete line back to `partialLine`, advance `offset` by the exact bytes read, and close `fh` in `finally`.
+4. **Keep the cursor resumable across polls, restarts, and split UTF-8 characters:** Read `[cursor.offset, stat.size)` in fixed byte chunks (e.g., 256 KB) using `fh.read()`, accumulate raw `Buffer` slices (up to a per-line safety cap), and split on raw byte `0x0A` (`\n`). Because `0x0A` never appears inside any multi-byte UTF-8 sequence, **checkpoint `cursor.offset` only at the byte immediately after the last complete `\n`**, and decode each complete line slice to UTF-8. Do **not** advance `cursor.offset` past the end of a raw read while holding an incomplete UTF-8 sequence inside an in-memory [`StringDecoder`](https://nodejs.org/api/string_decoder.html) (**Verified**): if a poll ends or the process restarts after the first two bytes of a 4-byte emoji, those bytes would be checkpointed past and missing from any saved text fragment. Checkpointing at the last `\n` (or persisting the raw pending bytes alongside `offset`) ensures any unfinished line or split multi-byte character is cleanly re-read on the next tick or after a restart. Always close `fh` in `finally`.
 
 This turns a ~120 ms full-file scan into a sub-millisecond incremental read on almost every tick.
 
@@ -551,16 +563,17 @@ Finally, keep probe semantics strict (**Inference**):
 - **Loop Health:** Run `monitorEventLoopDelay({ resolution: 10 })` + `performance.eventLoopUtilization()` sampled every 5–10 s. Alert on `eldP99Ms` / `eldMaxMs` (not `eldP50Ms` or ELU alone), and remember ELD is a window-level signal without per-sample timestamps.
 - **Request Correlation:** Propagate `X-Request-Id` or W3C `traceparent` in `AsyncLocalStorage` (flat primitive store only, entered via `als.run()`). Echo `Server-Timing` or `X-Request-Id` so browser/edge logs match server telemetry.
 - **Slow-Request and Collector Logs:** Keep two threshold-gated JSONL streams outside SQLite—client/edge slow-request records (`clientMs >= SLOW_MS`) and server slow-handler + timestamped `slow-collector` turn records (`startedAt`, `endedAt`, `syncTurnMs`). Verify with a negative control (0 false positives) and a positive control where a fast handler runs *after* a 120 ms stall.
-- **Log Rotation:** Use in-process serialized size checks + atomic `fs.rename()` + reopen FD + retention cap. Eliminates `copytruncate`'s race window on successful rotation; explicitly cap in-memory buffers (drop with counter on overflow) and retry failed reopens with backoff without blocking serving.
-- **Heavy Collectors:** Use incremental open-first `FileHandle.stat()` `(dev, ino, offset)` tailing with `StringDecoder('utf8')` and an explicit old-inode drain policy, offloaded to a persistent `worker_threads` worker. Keep `/api/health` memory-only so main-thread `eldMaxMs` stays near baseline.
+- **Log Rotation:** Use in-process serialized size checks + per-record size cap + atomic `fs.rename()` + reopen FD + retention cap. Eliminates `copytruncate`'s race window on successful rotation; bound in-memory buffers by both lines and bytes (drop with counter on overflow), retry failed reopens with backoff, and note that `SIGKILL` loses userspace queues while power loss can also lose unsynced page-cache bytes.
+- **Heavy Collectors:** Use incremental open-first `FileHandle.stat()` `(dev, ino, offset)` tailing that checkpoints at the last complete `\n` byte boundary (preserving split UTF-8 sequences across polls/restarts) with an explicit writer-handoff or gap caveat on rotation, offloaded to a persistent `worker_threads` worker. Keep `/api/health` memory-only so main-thread `eldMaxMs` stays near baseline.
 
 ## References
 
 1. Node.js Documentation — [Performance measurement APIs (`node:perf_hooks`)](https://nodejs.org/api/perf_hooks.html#perf_hooksmonitoreventloopdelayoptions) (`monitorEventLoopDelay`, `ELDHistogram`, `performance.eventLoopUtilization`, `samplePerIteration`).
 2. Node.js Documentation — [Asynchronous context tracking (`node:async_hooks` / `AsyncLocalStorage`)](https://nodejs.org/api/async_context.html).
 3. Node.js Documentation — [Command-line API](https://nodejs.org/api/cli.html) (`--cpu-prof`, `--no-async-context-frame`).
-4. Node.js Documentation — [Worker threads (`Class: Worker`)](https://nodejs.org/api/worker_threads.html#class-worker) and [File system (`FileHandle.stat`)](https://nodejs.org/api/fs.html#filehandlestatoptions).
+4. Node.js Documentation — [Worker threads (`Class: Worker`)](https://nodejs.org/api/worker_threads.html#class-worker), [File system (`FileHandle.stat`)](https://nodejs.org/api/fs.html#filehandlestatoptions), and [String decoder (`node:string_decoder`)](https://nodejs.org/api/string_decoder.html).
 5. Node.js Guides — [The Node.js Event Loop](https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick) and [Don't Block the Event Loop (or the Worker Pool)](https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop).
 6. libuv Documentation — [Design Overview: The I/O Loop](https://docs.libuv.org/en/v1.x/design.html).
 7. W3C Recommendation — [Trace Context (`traceparent` Header)](https://www.w3.org/TR/trace-context/#traceparent-header).
 8. `logrotate` Upstream Manual — [`logrotate.8.in` (`copytruncate` race window vs rename-and-reopen semantics)](https://github.com/logrotate/logrotate/blob/main/logrotate.8.in#L470-L480).
+9. Linux manual page — [`fsync(2)`](https://man7.org/linux/man-pages/man2/fsync.2.html) (process userspace buffer vs kernel page cache vs durable storage).
