@@ -285,7 +285,7 @@ To prevent `DELETE` and `incremental_vacuum(N)` from ballooning the WAL while ke
 Notice two critical backpressure rules in this loop (**Inference**):
 
 - **Check before adding work and during both write stages:** Checking WAL pressure with `NOOP` before Stage 1 (and again during Stage 1 and Stage 2) ensures that if an active reader pins the WAL, the current tick halts without appending unbounded delete or vacuum frames—and subsequent ticks exit immediately with zero rows deleted and zero pages vacuumed until the reader releases its snapshot.
-- **Keep potentially large `PASSIVE` checkpoints off the latency-sensitive thread:** Even though `PASSIVE` never waits on locks, copying and syncing a large WAL backlog still blocks its calling thread synchronously. Run `PASSIVE` checkpoints inside a dedicated `worker_threads` maintenance worker (or disable `allowPassiveCheckpoint` on the request thread and let `NOOP` signal the worker). Never run a trailing `PASSIVE` checkpoint after the scheduling budget is exhausted or after a `busy` / `wal_backpressure` stop.
+- **Keep potentially large `PASSIVE` checkpoints—including implicit auto-checkpoints—off the latency-sensitive thread:** Even though `PASSIVE` never waits on locks, copying and syncing a large WAL backlog still blocks its calling thread synchronously. And because SQLite's connection-level `PRAGMA wal_autocheckpoint` defaults to 1,000 pages (`PASSIVE` on commit), skipping explicit `PASSIVE` calls alone is not enough on a latency-sensitive main thread: a delete or vacuum commit can still trigger a synchronous auto-checkpoint on that thread (**Verified**, [SQLite `PRAGMA wal_autocheckpoint`](https://sqlite.org/pragma.html#pragma_wal_autocheckpoint); [SQLite WAL Performance Considerations](https://sqlite.org/wal.html#performance_considerations)). Either run the entire maintenance loop inside a dedicated `worker_threads` worker (`allowPassiveCheckpoint: true`), or—if maintenance writes run on the main thread (`allowPassiveCheckpoint: false`)—disable automatic checkpoints on every latency-sensitive writer connection (`PRAGMA wal_autocheckpoint = 0;`) and run a separate checkpoint path (worker thread or maintenance process) so WAL frames still drain (**Inference**). Never run a trailing `PASSIVE` checkpoint after the scheduling budget is exhausted or after a `busy` / `wal_backpressure` stop.
 
 Additionally, setting `PRAGMA journal_size_limit` (for example, `PRAGMA journal_size_limit = 67108864;` for 64 MB) instructs SQLite to truncate the WAL file down to that ceiling **when a checkpoint resets or truncates the WAL** (**Verified**, [SQLite `PRAGMA journal_size_limit`](https://sqlite.org/pragma.html#pragma_journal_size_limit)). Crucially, `journal_size_limit` **only takes effect on WAL reset**—it **cannot** cap a live `-wal` file while active readers prevent checkpoint completion and reset (**Verified** WAL reset requirement; **Inference** operational limit).
 
@@ -299,7 +299,7 @@ The following example targets the built-in `node:sqlite` module and runs verbati
 
 - **Dedicated autocommit connection:** Pass a maintenance-only handle that is not shared with foreground callers opening `BEGIN ... COMMIT` transactions (`PRAGMA incremental_vacuum` cannot run inside an active transaction, and batched deletes rely on autocommit per batch).
 - **Single-run scheduling:** Ensure at most one maintenance run is in flight at a time (for example, re-arm a timer after `runBoundedMaintenance` resolves rather than using overlapping `setInterval` ticks).
-- **Worker placement for `PASSIVE` checkpoints:** Enable `allowPassiveCheckpoint: true` when running this helper in a dedicated `worker_threads` maintenance worker; on a latency-sensitive main event loop, set `allowPassiveCheckpoint: false` so `NOOP` detects uncheckpointed WAL pressure without triggering synchronous `PASSIVE` copy/sync I/O on the request thread.
+- **Worker placement vs. latency-sensitive main-thread placement:** The recommended placement is a dedicated `worker_threads` maintenance worker with `allowPassiveCheckpoint: true` (so both explicit `PASSIVE` calls and any commit-time auto-checkpoints stay off the HTTP/SSE event loop). If you run `runBoundedMaintenance` on a latency-sensitive main thread with `allowPassiveCheckpoint: false`, you must also disable SQLite's connection-level automatic checkpoints on that connection (`PRAGMA wal_autocheckpoint = 0;`) and provide a separate checkpoint path (such as a `worker_threads` checkpointer or external maintenance process) to drain the WAL; otherwise any delete or vacuum commit crossing `wal_autocheckpoint` will still execute a synchronous `PASSIVE` checkpoint on the main thread. The helper enforces `wal_autocheckpoint === 0` whenever `allowPassiveCheckpoint` is `false` in WAL mode.
 
 ```typescript
 import * as sqlite from 'node:sqlite';
@@ -412,11 +412,21 @@ export async function runBoundedMaintenance(
   const getFreelist = db.prepare('PRAGMA freelist_count');
   const getAutoVacuum = db.prepare('PRAGMA auto_vacuum');
   const getJournalMode = db.prepare('PRAGMA journal_mode');
+  const getWalAutoCkpt = db.prepare('PRAGMA wal_autocheckpoint');
   const noopCkpt = db.prepare('PRAGMA wal_checkpoint(NOOP)');
   const passiveCkpt = db.prepare('PRAGMA wal_checkpoint(PASSIVE)');
 
   const jmRow = getJournalMode.get() as { journal_mode?: string } | undefined;
   const isWal = String(jmRow?.journal_mode ?? '').toLowerCase() === 'wal';
+
+  if (isWal && !allowPassive) {
+    const acRow = getWalAutoCkpt.get() as { wal_autocheckpoint?: number } | undefined;
+    if ((acRow?.wal_autocheckpoint ?? 0) !== 0) {
+      throw new Error(
+        'allowPassiveCheckpoint: false requires PRAGMA wal_autocheckpoint = 0 on this connection (and a separate checkpoint path)',
+      );
+    }
+  }
 
   let deletedRows = 0;
   let reclaimedPages = 0;
@@ -640,10 +650,15 @@ Three ways to resolve this tension (**Inference**):
 
 ### 5.3 Measuring Event-Loop Lag with `monitorEventLoopDelay`
 
-Never guess whether your batch size `B` and vacuum chunk `N` are small enough—measure event-loop delay directly using Node.js's built-in `node:perf_hooks` histogram (**Verified**, [Node.js `perf_hooks.monitorEventLoopDelay`](https://nodejs.org/api/perf_hooks.html)):
+Never guess whether your batch size `B` and vacuum chunk `N` are small enough—measure event-loop delay directly using Node.js's built-in `node:perf_hooks` histogram (**Verified**, [Node.js `perf_hooks.monitorEventLoopDelay`](https://nodejs.org/api/perf_hooks.html)). The example below measures the **latency-sensitive main-thread placement** (`PRAGMA wal_autocheckpoint = 0;` plus `allowPassiveCheckpoint: false`, assuming a separate `worker_threads` or external checkpointer drains the WAL); if you instead run `runBoundedMaintenance` inside a `worker_threads` worker with `allowPassiveCheckpoint: true`, attach `monitorEventLoopDelay` on the main HTTP/IPC thread while the worker executes:
 
 ```typescript
 import { monitorEventLoopDelay } from 'node:perf_hooks';
+
+// Main-thread placement: disable connection-level auto-checkpoints so commits
+// cannot trigger synchronous PASSIVE checkpoints on this thread; a separate
+// worker/process owns WAL checkpointing.
+db.exec('PRAGMA wal_autocheckpoint = 0;');
 
 // Reports delays in nanoseconds; default resolution is 10 ms.
 // Node.js v26.5.0+ also supports { samplePerIteration: true } using uv_prepare/uv_check hooks.
@@ -655,6 +670,7 @@ const result = await runBoundedMaintenance(db, {
   deleteBatchSize: 100,
   vacuumPagesPerChunk: 128,
   pauseMs: 10,
+  allowPassiveCheckpoint: false,
 });
 
 eld.disable();
@@ -711,7 +727,7 @@ For most long-running agent daemons, the pragmatic hybrid policy is: **continuou
 - [ ] **Use portable indexed batch deletes and validate bounds:** Avoid `DELETE ... LIMIT` (non-portable unless `SQLITE_ENABLE_UPDATE_DELETE_LIMIT` is compiled in); use `DELETE FROM t WHERE rowid IN (SELECT rowid FROM t WHERE ts < ? LIMIT ?)` backed by an index on `ts`, and validate all batch/vacuum options as finite integers within explicit upper limits. Remember that row count `B` does not bound trigger, cascade, or overflow-page work.
 - [ ] **Always pass a validated positive integer `1 <= N <= cap` to `PRAGMA incremental_vacuum(N)`:** Never pass `0`, negative values, non-integers, or omit `N`, as SQLite interprets `0`/omitted `N` as clearing the entire freelist at once.
 - [ ] **Yield between every step and enforce a soft scheduling budget:** Insert `setImmediate` or a short timer pause between batches/chunks, run on a dedicated autocommit connection with single-run scheduling, and treat `maxWallTimeMs` as a soft scheduling budget (an in-flight synchronous statement can still overrun it).
-- [ ] **Check WAL backpressure before adding work and during both stages:** Measure **uncheckpointed WAL frames (`log - checkpointed`)** via `PRAGMA wal_checkpoint(NOOP)` before Stage 1, periodically during deletes and vacuum, and before Stage 2; fail closed on checkpoint contention or unavailable counts (`busy !== 0`, `log < 0`, or `checkpointed < 0` in WAL mode); keep potentially large `PASSIVE` checkpoints in a `worker_threads` worker and skip trailing checkpoints after `budget_exhausted`, `busy`, or backpressure.
+- [ ] **Check WAL backpressure before adding work and during both stages:** Measure **uncheckpointed WAL frames (`log - checkpointed`)** via `PRAGMA wal_checkpoint(NOOP)` before Stage 1, periodically during deletes and vacuum, and before Stage 2; fail closed on checkpoint contention or unavailable counts (`busy !== 0`, `log < 0`, or `checkpointed < 0` in WAL mode); either run maintenance and `PASSIVE` checkpoints in a `worker_threads` worker, or set `PRAGMA wal_autocheckpoint = 0` plus `allowPassiveCheckpoint: false` on latency-sensitive main-thread connections with a separate checkpoint path; skip trailing checkpoints after `budget_exhausted`, `busy`, or backpressure.
 - [ ] **Keep `busy_timeout` bounded and handle driver-specific lock errors:** Remember that `better-sqlite3` defaults to `5000` ms (string `SqliteError.code`) while `node:sqlite` defaults to `0` ms (`ERR_SQLITE_ERROR` with numeric `errcode`, primary code `5`/`6`); avoid multi-second synchronous busy waits on the main event loop, and remember that `worker_threads` isolates the event loop while foreground writes still contend for SQLite's single WAL writer lock.
 - [ ] **Verify event-loop lag under realistic load:** Instrument retention + vacuum runs with `perf_hooks.monitorEventLoopDelay` and confirm `eldP99Ms` and `eldMaxMs` stay within your daemon's latency budget while concurrent HTTP/IPC traffic is active.
 - [ ] **Migrate legacy `NONE` databases safely:** Confirm $\ge 2\times$ database size free space and quiesce active writers/statements before in-place `PRAGMA auto_vacuum = INCREMENTAL; VACUUM;`, and verify `PRAGMA wal_checkpoint(TRUNCATE)` returns `(busy=0, log=0, checkpointed=0)`. If using `VACUUM INTO`, quiesce writers from before the snapshot through cutover (or reconcile all intervening writes), close all old handles, and remove stale `-wal`/`-shm` sidecars before renaming.
