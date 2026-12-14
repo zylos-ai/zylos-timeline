@@ -151,11 +151,17 @@ export function LandingFeatures() {
                                 {t.has(`${key}.availability`) && (
                                     <p className="mt-2 text-[14.5px] leading-relaxed text-muted-foreground">
                                         {t.rich(`${key}.availability`, {
+                                            store: (text) => (
+                                                <a className="underline underline-offset-2" href="https://chromewebstore.google.com/detail/zylos-browser/mehokihmomodpmdghdeajmgpphncanae">{text}</a>
+                                            ),
                                             extension: (text) => (
                                                 <a className="underline underline-offset-2" href="https://github.com/zylos-ai/zylos-browser-extension/releases/latest">{text}</a>
                                             ),
                                             remote: (text) => (
                                                 <a className="underline underline-offset-2" href="https://github.com/zylos-ai/zylos-browser-remote">{text}</a>
+                                            ),
+                                            mac: (text) => (
+                                                <a className="underline underline-offset-2" href="https://github.com/zylos-ai/openmax-computer-use-releases/releases/latest">{text}</a>
                                             ),
                                         })}
                                     </p>

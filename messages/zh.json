@@ -122,7 +122,7 @@
     "browserUse": {
       "title": "浏览器操作（Browser Use）",
       "description": "打开网页，筛选搜索结果，再整理符合条件的信息。",
-      "availability": "需要 Chrome 140 或更新版本。在 Chrome 开发者模式加载 <extension>Zylos Browser 扩展</extension>，在本机或远程 Agent 上安装 <remote>Browser Remote</remote>，再在扩展中填写连接地址和密钥。",
+      "availability": "已在 OpenMax 国际版上线，需要 Chrome 140 或更新版本。通过 <store>Chrome 应用商店</store>安装 Zylos Browser。商店无法打开时，可从 <extension>GitHub 下载安装包</extension>。在扩展侧边栏登录 OpenMax Workspace 并选择 Agent，首次连接时 Agent 会自动完成配置。也可在 Agent 上安装 <remote>Browser Remote</remote>，在扩展中填写连接地址和密钥。",
       "t1": "10:20",
       "u1": "打开活动页面，列出这周免费的工作坊。",
       "a1": "找到了三场免费工作坊，已经按日期排好。"
@@ -130,6 +130,7 @@
     "computerUse": {
       "title": "桌面操作（Computer Use）",
       "description": "在你授权 Zylos 使用的桌面应用中查找和整理文件。",
+      "availability": "已在 OpenMax 国际版上线。<mac>下载 Mac 客户端</mac>，按 Apple 芯片或 Intel 选择安装包。需要 macOS 14 或更新版本，暂不支持 Windows 和 Linux。使用 OpenMax Workspace 账号登录后与 Agent 配对。",
       "t1": "14:15",
       "u1": "在文件管理器里找一下上个月的收据，放到同一个文件夹。",
       "a1": "找到了六张收据，已经移到上个月的收据文件夹。"
