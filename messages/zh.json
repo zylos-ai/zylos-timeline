@@ -130,7 +130,6 @@
     "computerUse": {
       "title": "桌面操作（Computer Use）",
       "description": "在你授权 Zylos 使用的桌面应用中查找和整理文件。",
-      "availability": "如果你已有 OpenMax Computer Use 桌面端，可在 macOS 14 或更新版本（Apple 芯片或 Intel）上使用。在桌面端登录 OpenMax Workspace，选择 Agent，然后在 Mac 上确认配对。",
       "t1": "14:15",
       "u1": "在文件管理器里找一下上个月的收据，放到同一个文件夹。",
       "a1": "找到了六张收据，已经移到上个月的收据文件夹。"

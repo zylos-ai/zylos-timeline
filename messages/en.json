@@ -130,7 +130,6 @@
     "computerUse": {
       "title": "Computer Use",
       "description": "Find and organize files in desktop apps you’ve authorized Zylos to use.",
-      "availability": "If you already have the OpenMax Computer Use app for macOS 14 or later (Apple silicon or Intel), sign in to OpenMax Workspace in the app, select your Agent, and confirm the pairing on your Mac.",
       "t1": "14:15",
       "u1": "Find last month’s receipts in the file manager and put them in one folder.",
       "a1": "I found six receipts and moved them to a folder for last month."

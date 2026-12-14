@@ -155,7 +155,7 @@ export function LandingFeatures() {
                                                 <a className="underline underline-offset-2" href="https://github.com/zylos-ai/zylos-browser-extension/releases/latest">{text}</a>
                                             ),
                                             remote: (text) => (
-                                                <a className="underline underline-offset-2" href="https://github.com/zylos-ai/zylos-browser-remote#安装与启动">{text}</a>
+                                                <a className="underline underline-offset-2" href="https://github.com/zylos-ai/zylos-browser-remote">{text}</a>
                                             ),
                                         })}
                                     </p>
