@@ -62,7 +62,7 @@
   "Features": {
     "kicker": "WHAT IT DOES",
     "heading": "Not just a chat session.",
-    "subheading": "Six things that happen with Zylos that do not happen in a chat window.",
+    "subheading": "See what Zylos does in everyday work.",
     "memory": {
       "title": "Remembers what you tell it",
       "description": "Preferences, people and ongoing work are saved to memory on your server and carried into every new session.",
@@ -118,6 +118,22 @@
       "n2": "03:13 · Restarted automatically",
       "t1": "03:13",
       "a1": "Back. Resuming the overnight report."
+    },
+    "browserUse": {
+      "title": "Browser Use",
+      "description": "Open web pages, filter search results and organize the matches.",
+      "availability": "Requires Chrome 140 or later. Load the <extension>Zylos Browser extension</extension> in Chrome developer mode, install <remote>Browser Remote</remote> on your local or remote Agent, and enter the connection address and key in the extension.",
+      "t1": "10:20",
+      "u1": "Open the events page and list the free workshops this week.",
+      "a1": "I found three free workshops and sorted them by day."
+    },
+    "computerUse": {
+      "title": "Computer Use",
+      "description": "Find and organize files in desktop apps you’ve authorized Zylos to use.",
+      "availability": "If you already have the OpenMax Computer Use app for macOS 14 or later (Apple silicon or Intel), sign in to OpenMax Workspace in the app, select your Agent, and confirm the pairing on your Mac.",
+      "t1": "14:15",
+      "u1": "Find last month’s receipts in the file manager and put them in one folder.",
+      "a1": "I found six receipts and moved them to a folder for last month."
     },
     "you": "You"
   },

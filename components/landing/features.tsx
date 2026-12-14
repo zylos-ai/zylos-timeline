@@ -11,7 +11,7 @@ type Row =
     | { kind: "cmd"; text: string }
     | { kind: "head"; text: string };
 
-type SceneKey = "memory" | "schedule" | "parallel" | "handoff" | "switch" | "heal";
+type SceneKey = "memory" | "schedule" | "parallel" | "handoff" | "switch" | "heal" | "browserUse" | "computerUse";
 
 const scenes: { key: SceneKey; rows: (k: (id: string) => string) => Row[] }[] = [
     {
@@ -65,6 +65,20 @@ const scenes: { key: SceneKey; rows: (k: (id: string) => string) => Row[] }[] = 
             { kind: "note", text: k("n1"), tone: "err" },
             { kind: "note", text: k("n2"), tone: "ok" },
             { kind: "agent", time: k("t1"), text: k("a1") },
+        ],
+    },
+    {
+        key: "browserUse",
+        rows: (k) => [
+            { kind: "you", time: k("t1"), text: k("u1") },
+            { kind: "agent", text: k("a1") },
+        ],
+    },
+    {
+        key: "computerUse",
+        rows: (k) => [
+            { kind: "you", time: k("t1"), text: k("u1") },
+            { kind: "agent", text: k("a1") },
         ],
     },
 ];
@@ -134,6 +148,18 @@ export function LandingFeatures() {
                             <div className="p-5">
                                 <h3 className="mb-1.5 text-[17px] font-semibold tracking-[-0.01em]">{t(`${key}.title`)}</h3>
                                 <p className="text-[14.5px] leading-relaxed text-muted-foreground">{t(`${key}.description`)}</p>
+                                {t.has(`${key}.availability`) && (
+                                    <p className="mt-2 text-[14.5px] leading-relaxed text-muted-foreground">
+                                        {t.rich(`${key}.availability`, {
+                                            extension: (text) => (
+                                                <a className="underline underline-offset-2" href="https://github.com/zylos-ai/zylos-browser-extension/releases/latest">{text}</a>
+                                            ),
+                                            remote: (text) => (
+                                                <a className="underline underline-offset-2" href="https://github.com/zylos-ai/zylos-browser-remote#安装与启动">{text}</a>
+                                            ),
+                                        })}
+                                    </p>
+                                )}
                             </div>
                         </div>
                     ))}
