@@ -148,7 +148,7 @@ export function LandingFeatures() {
                             <div className="p-5">
                                 <h3 className="mb-1.5 text-[17px] font-semibold tracking-[-0.01em]">{t(`${key}.title`)}</h3>
                                 <p className="text-[14.5px] leading-relaxed text-muted-foreground">{t(`${key}.description`)}</p>
-                                {t.has(`${key}.availability`) && (
+                                {(key === "browserUse" || key === "computerUse") && (
                                     <p className="mt-2 text-[14.5px] leading-relaxed text-muted-foreground">
                                         {t.rich(`${key}.availability`, {
                                             store: (text) => (
