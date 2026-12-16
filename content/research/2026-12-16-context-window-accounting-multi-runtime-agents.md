@@ -230,16 +230,12 @@ Every runtime adapter (Anthropic API, OpenAI API, Gemini API, Claude Code, Codex
 With normalized telemetry in hand, the supervisor runs a **two-stage dual-gate evaluation**: once after each completed turn, and again **before dispatching the next request** with an estimate of the upcoming prompt growth (`estimated_next_delta_tokens`: newly queued user input, tool results, and re-assembled context) (**Inference**):
 
 ```text
-# 1. Fail-safe telemetry and limit guards
-if telemetry_state != "ok" or last_turn_prompt_tokens == null or last_turn_prompt_tokens <= 0:
-  return { decision: "unknown_telemetry" }     # do NOT rotate; do NOT flag silent compaction
-
+# 1. Resolve limits and scope ("total" vs "body_after_prefix")
 if limit_state != "known" or nominal_window == null or compaction_ceiling == null:
   return { decision: "unknown_limit" }         # alert operator; require explicit alias ceiling
 
 provider_input_ceiling = nominal_window - reserved_output_tokens
 
-# 2. Resolve compaction ceiling respecting scope ("total" vs "body_after_prefix")
 if compaction_scope == "body_after_prefix":
   if carried_prefix_tokens == null:
     return { decision: "unknown_limit" }
@@ -256,7 +252,7 @@ relative_limit = min(
 
 rotate_threshold = min(relative_limit, absolute_quality_cap_tokens)  # illustrative e.g. 300,000
 
-# 3. Infeasible-budget guard (prevents infinite restart loops on fresh or compacted sessions)
+# 2. Infeasible-budget guard (prevents infinite restart loops on fresh or compacted sessions)
 active_prefix_tokens = (
   carried_prefix_tokens if compaction_scope == "body_after_prefix" else static_prefix_tokens
 )
@@ -267,6 +263,18 @@ if (
 ):
   return { decision: "budget_infeasible" }     # halt auto-rotation; alert operator to trim prefix/reserve
 
+# 3. Unavailable telemetry guard (startup, post-/compact, or stale usage)
+if telemetry_state != "ok" or last_turn_prompt_tokens == null or last_turn_prompt_tokens <= 0:
+  if counted_assembled_prompt_tokens != null:
+    # Independent pre-dispatch count (e.g., count_tokens API or static_prefix + counted first prompt)
+    if (
+      counted_assembled_prompt_tokens >= rotate_threshold
+      or (counted_assembled_prompt_tokens + handoff_reserve_tokens) > provider_input_ceiling
+    ):
+      return { decision: "request_oversized" } # split, reduce, route to larger window, or reject
+    return { decision: "dispatch_with_independent_bound" }
+  return { decision: "defer_until_telemetry_ready" }  # do NOT rotate or flag compaction; probe or alert
+
 # 4. Post-turn and pre-dispatch occupancy checks
 projected_next_prompt_tokens = (
   last_turn_prompt_tokens
@@ -274,7 +282,6 @@ projected_next_prompt_tokens = (
   + max(0, estimated_next_delta_tokens)
 )
 
-# For body_after_prefix runtimes, check scoped growth explicitly alongside total ceiling:
 scoped_body_exceeded = (
   compaction_scope == "body_after_prefix"
   and (projected_next_prompt_tokens - carried_prefix_tokens)
@@ -287,12 +294,55 @@ should_rotate_pre_dispatch = (
   or (projected_next_prompt_tokens + handoff_reserve_tokens) > provider_input_ceiling
   or scoped_body_exceeded
 )
+
+if not should_rotate_post_turn and not should_rotate_pre_dispatch:
+  return { decision: "dispatch" }
+
+# 5. Fresh-session fit check (do not rotate in a loop for an inherently oversized payload)
+if not should_rotate_post_turn:
+  fresh_session_projected_tokens = (
+    (static_prefix_tokens or 0)
+    + max(0, expected_restored_handoff_tokens)
+    + max(0, queued_payload_tokens)
+  )
+  fresh_scoped_exceeded = (
+    compaction_scope == "body_after_prefix"
+    and (max(0, expected_restored_handoff_tokens) + max(0, queued_payload_tokens))
+        >= (compaction_ceiling - handoff_reserve_tokens)
+  )
+  if (
+    fresh_session_projected_tokens >= rotate_threshold
+    or (fresh_session_projected_tokens + handoff_reserve_tokens) > provider_input_ceiling
+    or fresh_scoped_exceeded
+  ):
+    return { decision: "request_oversized" }   # split, reduce, route to larger window, or reject
+
+# 6. Pre-flight check on the old-session handoff request itself
+projected_handoff_prompt_tokens = (
+  last_turn_prompt_tokens
+  + max(0, last_turn_output_tokens or 0)
+  + handoff_prompt_tokens
+)
+handoff_fits_old_session = (
+  projected_handoff_prompt_tokens < compaction_total_ceiling
+  and (projected_handoff_prompt_tokens + handoff_output_reserve_tokens) <= nominal_window
+  and (
+    compaction_scope != "body_after_prefix"
+    or (projected_handoff_prompt_tokens - carried_prefix_tokens) < compaction_ceiling
+  )
+)
+
+if handoff_fits_old_session:
+  return { decision: "rotate_with_handoff" }
+return { decision: "rotate_with_external_checkpoint" }  # skip in-session handoff; checkpoint externally or escalate
 ```
 
 Why every part of this policy is required:
 
-- **Pre-dispatch projection closes the single-turn overshoot gap:** A post-turn-only check against a `100K` compaction ceiling with a `35K` handoff reserve yields a `65K` threshold—which permits ordinary work at `64K` even if the last response plus a large queued tool output or attachment adds `41K` tokens and pushes the next request straight to `105K`, past the `100K` compaction trigger. Pre-dispatch budgeting catches that jump before sending the request and rotates first (deferring the oversized payload to the fresh session). Note the remaining boundary: if a CLI runs multiple autonomous tool calls inside a single opaque turn without a supervisor pre-call hook, pre-dispatch gating protects every supervisor-controlled turn boundary while mid-turn spikes remain best-effort unless the runtime exposes an inner hook.
-- **Unknown-state and infeasible-budget branches prevent silent misreads and restart loops:** Consider a `64K` compaction trigger, `60K` static prefix, and `35K` handoff reserve: the raw formula yields a `29K` threshold (`64K - 35K`), which is *below* the `60K` Turn-0 floor and would trigger rotation on every fresh session forever. Returning `budget_infeasible` breaks the restart loop and surfaces the configuration mismatch immediately. Likewise, returning `unknown_telemetry` on `null`/zero usage (such as right after `/compact`) or `unknown_limit` on an unmapped alias prevents acting on fabricated numbers.
+- **Pre-dispatch projection closes the single-turn overshoot gap—and verifies that rotation can actually make the request fit:** A post-turn-only check against a `100K` compaction ceiling with a `35K` handoff reserve yields a `65K` threshold—which permits ordinary work at `64K` even if the last response plus a large queued tool output or attachment adds `41K` tokens and pushes the next request straight to `105K`, past the `100K` compaction trigger. Pre-dispatch budgeting catches that jump before sending the request. Before rotating for a queued payload, step 5 checks `fresh_session_projected_tokens` against a fresh-session baseline (static prefix + expected restored handoff state + queued payload): for example, with the same `65K` threshold, a `30K` static prefix plus a `40K` queued payload projects to `70K` even on a brand-new session, so rotating would only loop. Returning `request_oversized` stops the rotation loop and forces an explicit disposition—splitting or summarizing the payload, routing it to a larger-window runtime, or rejecting it. (If the old session itself is already past `rotate_threshold`, the supervisor rotates the old session cleanly and the fresh session still applies the oversized-request check before dispatching that payload.) Note the remaining boundary: if a CLI runs multiple autonomous tool calls inside a single opaque turn without a supervisor pre-call hook, pre-dispatch gating protects every supervisor-controlled turn boundary while mid-turn spikes remain best-effort unless the runtime exposes an inner hook.
+- **Unavailable telemetry is gated by an independent bound rather than bypassed or stalled:** On startup (before the first API response) or right after `/compact` (where Claude Code documents `current_usage` as `null` or all zeros until the next API call), `telemetry_state` is `"empty"`. Step 3 allows dispatch only when the supervisor has an independent pre-dispatch token count of the assembled prompt (`counted_assembled_prompt_tokens`, via a provider token-counting endpoint or `static_prefix_tokens + counted_queued_payload_tokens` on a fresh session) and that count fits within `rotate_threshold` and `provider_input_ceiling`. When no trustworthy independent bound exists—for example, immediately after an opaque `/compact` whose summary size is unknown, or when `telemetry_state == "stale"`—step 3 returns `defer_until_telemetry_ready`, deferring ordinary payloads until a bounded probe turn restores `telemetry_state == "ok"` (or alerting the operator if telemetry remains stale), without rotating or flagging silent compaction.
+- **In-session handoffs are pre-flight checked with a bounded external fallback:** A rotation decision alone is not sufficient authorization to send a handoff prompt into the old session. With a `100K` compaction trigger, an `80K` last prompt, and a `19K` retained assistant response, even a `4K` handoff prompt projects to `103K` before generating a single output token—triggering the exact silent compaction or API error rotation was meant to avoid. Step 6 checks `projected_handoff_prompt_tokens` against both `compaction_total_ceiling` (including `body_after_prefix` scope) and `nominal_window - handoff_output_reserve_tokens`. When the handoff cannot fit, the supervisor returns `rotate_with_external_checkpoint` and falls back to a bounded path: assemble a checkpoint externally from supervisor-owned durable state (task ledger, git status/diff, recent tool outputs, or an out-of-band summarizer call on a fresh context) and seed the new session from it, or escalate to the operator if durable state is insufficient to preserve active commitments safely.
+- **Unknown-limit and infeasible-budget branches prevent silent misreads and restart loops:** Consider a `64K` compaction trigger, `60K` static prefix, and `35K` handoff reserve: the raw formula yields a `29K` threshold (`64K - 35K`), which is *below* the `60K` Turn-0 floor and would trigger rotation on every fresh session forever. Returning `budget_infeasible` breaks the restart loop and surfaces the configuration mismatch immediately. Likewise, returning `unknown_limit` on an unmapped alias prevents acting on a fabricated fallback ceiling like `160K`.
 - **The calibrated absolute policy cap bounds quality, latency, and cache-miss blast radius:** On 1M-window sessions where auto-compaction is raised or disabled, `absolute_quality_cap_tokens` (using an illustrative `250K–350K` starting range calibrated against team-specific evals as described in §4.1) guards against the workload- and model-dependent quality degradation observed in RULER, NoLiMa, and Context Rot while keeping per-turn latency and cache-miss recovery cost bounded.
 - **Compaction detection is a signal pending corroboration, not an automatic confirmation:** Only compare two consecutive valid snapshots where `telemetry_state == "ok"` and both prompt counts are non-zero (explicitly ignoring `null`/zero post-`/compact` transitions). When `last_turn_prompt_tokens` drops by more than 40% between valid turns without a supervisor-initiated rotation, emit a `suspected_compaction` signal and corroborate it against manual `/compact` commands, idle-compaction settings, and runtime logs/hooks before alerting on an unexpected silent auto-compaction.
 
