@@ -9,9 +9,9 @@ tags: ["research", "ai-agents", "prompt-caching", "llm-gateway", "routing", "cos
 
 Organizations operating fleets of long-lived AI agents rarely route all traffic through a single API key or model endpoint. To scale past per-account rate limits, isolate billing, and survive regional outages, platform teams place a **multi-account, multi-deployment LLM gateway** in front of upstream providers—pooling multiple API keys, cloud accounts, regions, or self-hosted GPU replicas behind a single virtual model name. Yet conventional stateless load-balancing algorithms (`round-robin`, `simple-shuffle`, `least-busy`, or `lowest-latency`) quietly break the single largest cost and latency optimization in modern LLM serving: **prompt caching** (**Inference**).
 
-- **Rotating an active agent session across isolated upstream accounts turns a 90–95% discount into a 10x–25x per-turn cost spike.** Across Anthropic, OpenAI, and Google Gemini, prompt caches are strictly isolated by organization, workspace, project, and processing region (**Verified**, [Anthropic Prompt Caching Docs](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), [OpenAI Prompt Caching Guide](https://developers.openai.com/api/docs/guides/prompt-caching), [Gemini Context Caching Docs](https://ai.google.dev/gemini-api/docs/caching)). When a stateless gateway sends Turn 12 of a 100K-token coding or research session to a different upstream account than Turn 11, the provider cannot reuse the warm KV cache; the request pays a full cache-write rate (`1.25x`–`2.0x` base input) instead of a `0.05x`–`0.10x` cache-read rate (**Inference**).
-- **Naive HTTP 429 failover amplifies token rate-limit exhaustion instead of relieving it.** On Anthropic's Messages API, `cache_read_input_tokens` do **not** count toward Input Tokens Per Minute (ITPM) rate limits, whereas `cache_creation_input_tokens` and uncached `input_tokens` **do** (**Verified**, [Anthropic Rate Limits Docs](https://platform.claude.com/docs/en/api/rate-limits)). Failing an active 100K-token session over to a cold account on a transient 429 converts a ~1,000-ITPM cache-hit turn into a 100,000-ITPM cache-write turn on the fallback account—magnifying ITPM pressure by ~100x and triggering cascading 429 storms across the pool (**Inference**).
-- **Modern inference routers converge on prefix- and session-aware placement with bounded load.** OpenAI exposes `prompt_cache_key` as a routing hint alongside prefix hashing (**Verified**, [OpenAI Prompt Caching Guide](https://developers.openai.com/api/docs/guides/prompt-caching)); LiteLLM provides `session_affinity` and `deployment_affinity` pre-call checks with configurable failover re-pinning (**Verified**, [LiteLLM Router Docs](https://docs.litellm.ai/docs/routing)); Kubernetes Gateway API Inference Extension (GAIE) and `llm-d` Router score backend pods via an Envoy `ext-proc` Endpoint Picker (EPP) (**Verified**, [GAIE Docs](https://gateway-api-inference-extension.sigs.k8s.io/), [llm-d Router](https://github.com/llm-d/llm-d-router)); and SGLang Router / vLLM Production Stack + LMCache balance prefix locality against queue imbalance (**Verified**, [SGLang Docs](https://docs.sglang.ai/docs/advanced_features/dp_dpa_router_guide), [vLLM Production Stack](https://github.com/vllm-project/production-stack), [LMCache](https://github.com/LMCache/LMCache)).
+- **Rotating an active agent session across isolated upstream accounts can turn a 90–95% read discount into a ~10x–23x per-turn cost spike on modern write-surcharge tiers.** Across Anthropic, OpenAI, and Google Gemini, prompt caches are strictly isolated by organization, workspace, project, or processing region (**Verified**, [Anthropic Prompt Caching Docs](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), [OpenAI Prompt Caching Guide](https://developers.openai.com/api/docs/guides/prompt-caching), [Gemini Context Caching Docs](https://ai.google.dev/gemini-api/docs/caching)). When a stateless gateway sends Turn 12 of a 102K-token coding or research session to an isolated upstream account with no warm entry for that prefix, the request pays a full cache-write rate (`1.25x`–`2.5x` base input on documented write-surcharge tiers, or `1.0x` on no-surcharge implicit tiers) instead of a model-specific `0.05x`–`0.10x` cache-read rate; in the 100K-prefix + 2K-delta worked example below, that is a `10.2x`–`22.7x` per-turn jump on Anthropic's 5m/1h tiers (**Inference**).
+- **Naive HTTP 429 failover can sharply amplify attempted token rate-limit demand on cache-aware endpoints.** On Anthropic's Messages API, default `cache_read_input_tokens` do **not** count toward Input Tokens Per Minute (ITPM) rate limits, whereas `cache_creation_input_tokens` and uncached `input_tokens` **do** (**Verified**, [Anthropic Rate Limits Docs](https://platform.claude.com/docs/en/api/rate-limits)). In an illustrative 100K-token session with 99% cache hit rate on that endpoint, failing over to a cold account turns ~1,000 ITPM of steady-state demand into 100,000 ITPM of attempted cache-write demand—a ~100x demand spike on the fallback account that can trigger cascading 429 storms across the pool (**Inference**).
+- **Modern inference routers converge on prefix- and session-aware placement with bounded load.** OpenAI exposes `prompt_cache_key` as a routing hint alongside prefix hashing (**Verified**, [OpenAI Prompt Caching Guide](https://developers.openai.com/api/docs/guides/prompt-caching)); LiteLLM provides `session_affinity` and `deployment_affinity` pre-call checks with configurable failover re-pinning (**Verified**, [LiteLLM Router Docs](https://docs.litellm.ai/docs/routing)); Kubernetes Gateway API Inference Extension (GAIE) and `llm-d` Router score backend pods via an Envoy `ext-proc` Endpoint Picker (EPP) (**Verified**, [GAIE Docs](https://gateway-api-inference-extension.sigs.k8s.io/), [llm-d Router](https://github.com/llm-d/llm-d-router)); and SGLang Router / vLLM Production Stack + LMCache balance prefix locality against queue imbalance (**Verified**, [SGLang Router](https://github.com/sgl-project/sglang/tree/main/sgl-router), [SGLang DP/DPA Router Guide](https://docs.sglang.ai/docs/advanced_features/dp_dpa_router_guide), [vLLM Production Stack](https://github.com/vllm-project/production-stack), [LMCache](https://github.com/LMCache/LMCache)).
 - **Production multi-account gateways require a four-part sticky-routing architecture.** Combining (1) a deterministic affinity-key hierarchy, (2) Consistent Hashing with Bounded Loads (CHBL) backed by a TTL-aligned soft-pin lease table, (3) a wait-versus-failover economic gate for transient 429s, and (4) net cache-miss attribution telemetry preserves warm prefixes across both hosted multi-account pools and self-hosted KV-cache clusters (**Inference**).
 
 **Evidence labels.** **Verified** denotes provider mechanics, pricing multipliers, isolation rules, rate-limit semantics, or open-source router behavior confirmed directly against official documentation, source repositories, or published papers cited inline. **Inference** denotes quantitative cost modeling, failure-mode analysis, or architectural blueprints derived from those mechanisms.
@@ -30,33 +30,51 @@ A multi-account LLM gateway breaks this assumption whenever it treats consecutiv
 
 ### 1.2 Verified Provider Prompt-Caching Mechanics
 
-Because cache-aware routing depends directly on each provider's write/read pricing multipliers, TTL windows, and isolation boundaries, gateway operators must ground routing policies in current provider specifications:
+Because cache-aware routing depends directly on each provider's write/read pricing multipliers, guaranteed vs. best-effort lifetime windows, and isolation boundaries, gateway operators must ground routing policies in current, model-specific provider specifications (all details below **Verified** against official provider documentation):
 
-| Provider / Platform | Caching Mode & Controls | Min Prefix Length | Write Multiplier | Read Multiplier (Discount) | TTL / Retention | Cache Isolation Boundary |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Anthropic Messages API** ([Docs](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)) | Opt-in via top-level automatic `cache_control` or explicit block breakpoints (`type: "ephemeral"`) | Model- and platform-specific (shorter prompts silently bypass cache) | `1.25x` (5m TTL)<br>`2.0x` (1h TTL) | `0.10x` (90% off) standard;<br>`0.05x` (95% off) on Claude Opus 5.5 & Sonnet 5.5 | 5 min default (refreshed free on hit) or `ttl: "1h"` | **Workspace-isolated** on Claude API, Claude Platform on AWS, & Microsoft Foundry; **org-isolated** on Amazon Bedrock & Google-managed Cloud |
-| **OpenAI Responses / Chat API** ([Docs](https://developers.openai.com/api/docs/guides/prompt-caching)) | Automatic (implicit) + routing hint `prompt_cache_key`; `prompt_cache_options` (`ttl`: `"30m"` / `"12h"`) on GPT-5.6+; `prompt_cache_retention` (`"in_memory"` / `"24h"`) on earlier models | `1,024` tokens (GPT-5.6+; varies by settings on earlier models) | `1.25x` (default 30m TTL on GPT-5.6+); no write surcharge on legacy implicit | Up to **95% off** (model-dependent cached-input rate) | `in_memory`: ~5–10m idle (up to 1h); `24h`: ~30m typical, up to 24h; `30m`/`12h` on GPT-5.6+ | **Organization + regional processing boundary**; individual machines overflow above ~15 RPM per prefix/key |
-| **Google Gemini API** ([Docs](https://ai.google.dev/gemini-api/docs/caching)) | Implicit by default on Gemini 2.5+ (Gemini 4 is implicit-only); explicit caching with custom TTL & storage billing on older models | `4,096` tokens on Gemini 4 / 3.8 / 3.6 / 3.1 Pro Preview (`1,024`–`2,048` on older 2.5) | `1.0x` currently; **`1.25x`** on Gemini 4 starting Jan 12, 2027 (opt-out available) | `0.05x` (95% off) on Gemini 4;<br>`0.10x` (90% off) on Gemini 3 / 2.5 (Standard/Priority) | Best-effort up to 24h RAM (+ up to 12h encrypted SSD on Gemini 4, excl. ZDR); guaranteed min 5m TTL on Gemini 4 from Jan 12, 2027 | **Project-isolated** (never shared across projects) |
+- **Anthropic Messages API** ([Docs](https://platform.claude.com/docs/en/build-with-claude/prompt-caching))
+  - **Caching Mode & Controls:** Opt-in via top-level automatic `cache_control` or explicit block breakpoints (`type: "ephemeral"`).
+  - **Min Prefix Length:** Model- and platform-specific (prompts below the model's threshold silently bypass caching).
+  - **Write Multiplier:** `1.25x` base input for the 5-minute TTL tier; `2.0x` base input for the 1-hour TTL tier (`ttl: "1h"`).
+  - **Read Multiplier (Discount):** `0.10x` (90% off) on standard models; `0.05x` (95% off) on Claude Opus 5.5 and Sonnet 5.5.
+  - **TTL / Retention (Guaranteed vs. Best-Effort):** Ephemeral 5-minute default TTL (refreshed at no extra write charge on cache hit) or explicit 1-hour TTL (`ttl: "1h"`).
+  - **Cache Isolation Boundary:** **Workspace-isolated** on Claude API, Claude Platform on AWS, and Microsoft Foundry; **organization-isolated** on Amazon Bedrock and Claude Models on Google Cloud (Google-managed).
 
-Every cell in the table above is **Verified** directly against official provider documentation ([Anthropic Prompt Caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), [OpenAI Prompt Caching](https://developers.openai.com/api/docs/guides/prompt-caching), [Gemini Context Caching](https://ai.google.dev/gemini-api/docs/caching)). Notice the industry convergence: across all three major providers, **cache reads are priced at 5%–10% of base input**, while **cache writes carry a 25%–100% surcharge** (`1.25x`–`2.0x`) on modern guaranteed-TTL tiers. That asymmetry—a **12.5x to 40x spread** between a cache hit and a cache write—is what makes upstream stickiness an architectural first-class requirement (**Inference**).
+- **OpenAI Responses / Chat API** ([Docs](https://developers.openai.com/api/docs/guides/prompt-caching))
+  - **Caching Mode & Controls:** Automatic (implicit) plus caller routing hint `prompt_cache_key`; `prompt_cache_options` (`ttl`: `"30m"` or `"12h"`) on GPT-5.6+ (with explicit-only breakpoint control available); `prompt_cache_retention` (`"in_memory"` or `"24h"`) on earlier models.
+  - **Min Prefix Length:** `1,024` tokens on GPT-5.6+ (varies by model and settings on earlier models).
+  - **Write Multiplier (Model-Specific):** On GPT-5.6+, `1.25x` standard uncached input for the default 30-minute lifetime and `2.5x` for the 12-hour lifetime; earlier models using legacy implicit caching carry no write surcharge (`1.0x`).
+  - **Read Multiplier (Discount):** Model-dependent cached-input rate: `0.10x` (90% off) on GPT-5.6+ tiers, and up to **95% off** on documented discounted models (check API pricing per model).
+  - **TTL / Retention (Guaranteed vs. Best-Effort):** On GPT-5.6+, documented minimum lifetimes of `30m` (default) or `12h`; on earlier models, best-effort `in_memory` (~5–10m idle, up to 1h) or `24h` (~30m typical, up to 24h) subject to eviction.
+  - **Cache Isolation Boundary:** **Organization + regional processing boundary**; even within the same org/region, individual inference machines can overflow onto cold machines above ~15 requests per minute per prefix/key.
+
+- **Google Gemini API** ([Docs](https://ai.google.dev/gemini-api/docs/caching))
+  - **Caching Mode & Controls:** Implicit by default on Gemini 2.5+ (Gemini 4 is implicit-only); explicit caching with custom TTL and storage billing on supported older models.
+  - **Min Prefix Length:** `4,096` tokens on Gemini 4, Gemini 3.8 Flash, Gemini 3.6 Flash, and Gemini 3.1 Pro Preview (`1,024`–`2,048` on older Gemini 2.5 models).
+  - **Write Multiplier (Current vs. Scheduled):** No write surcharge today (`1.0x` on implicit caching); starting **January 12, 2027**, cache writes on all **Gemini 4** models cost **`1.25x`** the service tier's base input rate (opt-out available).
+  - **Read Multiplier (Discount):** `0.05x` (95% off) on Gemini 4 (all tiers); `0.10x` (90% off) on Gemini 3.8 Flash / 3.6 Flash (all tiers) and Gemini 3.1 Pro Preview (Standard/Priority; 80% off on Flex/Batch), and up to 90% off on Gemini 2.5 models.
+  - **TTL / Retention (Guaranteed vs. Best-Effort):** Currently opportunistic/best-effort (no guaranteed retention window: up to 24h in RAM, plus up to 12h in encrypted durable SSD on Gemini 4 except Zero Data Retention projects); starting **January 12, 2027**, Gemini 4 adds a **guaranteed default minimum 5-minute TTL**.
+  - **Cache Isolation Boundary:** **Project-isolated** (never shared across Google Cloud / AI Studio projects).
+
+Notice the industry convergence: on documented modern tiers, **cache reads are priced at 5%–10% of base input** (model- and tier-dependent), while **minimum-lifetime cache writes carry a 25%–150% surcharge** (`1.25x`–`2.5x`, with no-surcharge `1.0x` writes remaining on legacy/opportunistic implicit tiers). That asymmetry—a **12.5x to 40x raw prefix-token spread** between a cache hit and a cache write on write-surcharge tiers—makes upstream stickiness an architectural first-class requirement (**Inference**).
 
 ### 1.3 Quantitative Cost Math: The Mid-Conversation Rotation Penalty
 
-Consider a concrete agentic session operating at a steady-state prompt size of **100,000 tokens** (e.g., 40K static prefix + 60K accumulated tool history) adding **2,000 new tokens** per turn over **40 turns**, billed against a representative base input rate of $B = \$2.00 / \text{MTok}$ (the published base input rate for Claude Sonnet 5.5, with `1.25x` 5-minute write and `0.05x` read; we also show the standard `0.10x` read tier for comparison) (**Verified** pricing multipliers, [Anthropic Prompt Caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching); scenario math **Inference**):
+Consider a concrete illustrative agentic session operating under a **steady-state rolling/compacted context window** of **100,000 reusable prefix tokens** plus **2,000 new tokens** per turn (**102,000 identical total input tokens on every turn**, totaling **4.08M input tokens** over **40 turns**—whereas an uncompacted append-only session would grow monotonically each turn). We bill both scenarios against identical 102K-token inputs at a representative base input rate of $B = \$2.00 / \text{MTok}$ (the published base input rate for Claude Sonnet 5.5, with `1.25x` 5-minute write and `0.05x` read; we also show Anthropic's standard `0.10x` read tier for comparison) (**Verified** pricing multipliers, [Anthropic Prompt Caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching); scenario math **Inference**):
 
-- **Scenario A — Sticky Upstream (100% same account/workspace within TTL):**
-  - Turn 1 writes 100K tokens at `1.25x`: $0.100 \times 1.25 \times \$2.00 = \$0.250$.
-  - Turns 2–40 (39 turns) each read ~100K cached tokens and write 2K new tokens:
-    - At `0.10x` read: $39 \times (0.100 \times 0.10 + 0.002 \times 1.25) \times \$2.00 = 39 \times \$0.025 = \$0.975$. **Total: $1.225.**
-    - At `0.05x` read: $39 \times (0.100 \times 0.05 + 0.002 \times 1.25) \times \$2.00 = 39 \times \$0.015 = \$0.585$. **Total: $0.835.**
+- **Scenario A — Sticky Upstream (100% same account/workspace within TTL, no unexpected eviction):**
+  - Turn 1 writes all 102K input tokens into cache at `1.25x`: $0.102 \times 1.25 \times \$2.00 = \$0.255$.
+  - Turns 2–40 (39 turns) each read 100K cached tokens and write the 2K new tokens into cache at `1.25x` (if the 2K tail sits after the last breakpoint and is billed as uncached `1.0x` input instead, each warm turn is $\$0.001$ lower):
+    - At `0.10x` read: $39 \times (0.100 \times 0.10 + 0.002 \times 1.25) \times \$2.00 = 39 \times \$0.025 = \$0.975$. **40-turn total: $1.230.**
+    - At `0.05x` read: $39 \times (0.100 \times 0.05 + 0.002 \times 1.25) \times \$2.00 = 39 \times \$0.015 = \$0.585$. **40-turn total: $0.840.**
 
-- **Scenario B — Stateless Round-Robin Across $N = 4$ Isolated Accounts (turns separated by >1.5 min, or 4 accounts rotating faster than cache reuse):**
-  - If each turn lands on a different isolated account whose cache for that session is cold (or expired before the session cycles back after 4 turns), every turn rewrites the full ~100K prefix at `1.25x`:
-    - $40 \times (0.100 \times 1.25) \times \$2.00 = \mathbf{\$10.00}$.
+- **Scenario B — Stateless Round-Robin Across $N = 4$ Isolated Accounts (each turn lands on an account whose cache is cold or expired because $N \times \Delta t_{\text{turn}} > \text{TTL}$):**
+  - Every turn sends the exact same 102K input tokens and rewrites all 102K tokens cold at `1.25x`:
+    - $40 \times (0.102 \times 1.25) \times \$2.00 = 40 \times \$0.255 = \mathbf{\$10.200}$ (**8.3x** Scenario A at `0.10x` read and **12.1x** at `0.05x` read across the session; **10.2x** and **17.0x** per warm turn).
   - Even in a gentler case where a 4-account `simple-shuffle` pool keeps 4 warm copies alive simultaneously (because turns arrive every 10 seconds, well within the 5-minute TTL), the session still pays **4 cold writes instead of 1** and only matches the prefix from 3–4 turns ago on every hit—re-writing the intervening 6K–8K tokens on every hop.
-  - On a **1-hour TTL (`2.0x` write)** with cold misses on account switches, the single-turn penalty jumps from `0.10x` to `2.0x`—a **20x per-turn cost spike** (or **40x** against a `0.05x` read tier) (**Inference**).
+  - On a **1-hour TTL (`2.0x` write)** with cold misses on account switches, a cold 102K turn costs $\$0.408$ versus a warm turn of $\$0.028$ (`0.10x` read, **14.6x**) or $\$0.018$ (`0.05x` read, **22.7x**) (**Inference**).
 
-In short, an unpinned multi-account pool with $N$ accounts either **multiplies cold-write spend by $N$** (under fast turn cadences) or **destroys caching altogether** (under slower turn cadences where $N \times \Delta t_{\text{turn}} > \text{TTL}$) (**Inference**).
+In short, an unpinned multi-account pool with $N$ isolated accounts either **multiplies cold-write spend by up to $N$** (under fast turn cadences) or **destroys caching altogether** (under slower turn cadences where $N \times \Delta t_{\text{turn}} > \text{TTL}$). Note that switching accounts forces a cold miss specifically when the destination isolated domain holds no matching warm entry—and conversely, staying on the same domain still cannot prevent misses caused by TTL expiry, capacity eviction, or provider-side overflow (**Inference**).
 
 ---
 
@@ -78,7 +96,7 @@ Any gateway pooling keys across multiple organizations, Anthropic workspaces, or
 
 Enterprise gateways frequently pool the same logical model across multiple clouds or regions—for example, routing Claude requests across Anthropic Direct, Amazon Bedrock (`us-east-1` / `us-west-2`), and Google Vertex AI, or routing OpenAI requests across regional deployments.
 
-Beyond cross-cloud isolation, even *within a single cloud*, cross-region load balancers can silently erode cache hit rates. Amazon Bedrock's official prompt-caching documentation explicitly warns that while prompt caching works alongside **Cross-Region Inference** (which dynamically selects an optimal AWS Region from an inference profile), *"at times of high demand, these optimizations may lead to increased cache writes"* (**Verified**, [Amazon Bedrock Prompt Caching Docs](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html)). When a gateway layers its own latency-based cross-region router on top of provider-side cross-region inference, active agent sessions bounce between regional KV pools during peak load—precisely when prefill capacity is scarcest (**Inference**).
+Beyond cross-cloud isolation, even *within a single cloud*, cross-region load balancers can silently erode cache hit rates. Amazon Bedrock's official prompt-caching documentation explicitly warns that while prompt caching works alongside **Cross-Region Inference** (which dynamically selects an optimal AWS Region from an inference profile), *"At times of high demand, these optimizations may lead to increased cache writes."* (**Verified**, [Amazon Bedrock Prompt Caching Docs](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html)). When a gateway layers its own latency-based cross-region router on top of provider-side cross-region inference, active agent sessions bounce between regional KV pools during peak load—precisely when prefill capacity is scarcest (**Inference**).
 
 ### 2.3 Self-Hosted KV-Cache Pools Without Prefix Awareness
 
@@ -106,12 +124,12 @@ Anthropic's own documentation illustrates that a 2,000,000 ITPM limit with an 80
     Naive Gateway immediately puts Account A in cooldown (30s) & fails over to Account B
 
   Failover Cascade (Account B is COLD for all 50 sessions):
-    100K prompt = 0 cache_read + 100K cache_creation (100,000 ITPM per turn!)
-    50 sessions fail over  -->  5,000,000 ITPM slammed into Account B (100x amplification!)
-    Account B immediately returns HTTP 429 --> Gateway fails over to Account C (or bounces back)
+    100K prompt = 0 cache_read + 100K cache_creation (100,000 ITPM attempted per turn!)
+    50 sessions fail over  -->  5,000,000 ITPM attempted demand sent to Account B (100x spike!)
+    Account B rejects excess requests with HTTP 429 --> Gateway fails over to Account C (or bounces back)
 ```
 
-Instead of smoothing load, immediate failover on a transient 429 **multiplies ITPM consumption by ~50x–100x**, turning a 3-second single-account micro-burst into a fleet-wide outage and a massive bill of wasted cache writes (**Inference**). Compounding this, Anthropic notes that a cache entry only becomes available for subsequent hits *after the first response starts* (**Verified**, [Anthropic Prompt Caching Docs](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#cache-limitations)): if retries or parallel sub-requests race onto a cold account before the first write streams back, every concurrent request pays a duplicate full cache write (**Inference**).
+Instead of smoothing load, immediate failover on a transient 429 **multiplies attempted ITPM demand by ~50x–100x** in this high-hit-rate Anthropic Messages API scenario (even when Account B rejects most of those 5,000,000 attempted tokens with 429 before admitting or billing them), turning a 3-second single-account micro-burst into a fleet-wide outage and wasted cold cache writes on whichever requests do slip through (**Inference**). Compounding this, Anthropic notes that a cache entry only becomes available for subsequent hits *after the first response starts* (**Verified**, [Anthropic Prompt Caching Docs](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#cache-limitations)): if retries or parallel sub-requests race onto a cold account before the first write streams back, every concurrent request pays a duplicate full cache write (**Inference**).
 
 ### 2.5 Missing Affinity Keys and Proxy Header Stripping
 
@@ -154,7 +172,7 @@ Rather than relying on blind L4/L7 hashing, the proxy (Envoy, Istio, AgentGatewa
 
 Self-hosted serving stacks highlight two complementary approaches to prefix-aware load balancing:
 
-- **SGLang Router (`sgl-router` / Model Gateway):** Maintains a lightweight, communication-free **approximate radix tree** mirroring SGLang's RadixAttention prefixes at token granularity. To prevent hot-spotting when many sessions share a popular prefix, it dynamically switches from highest-prefix-match routing to shortest-queue routing whenever cluster load imbalance exceeds both an absolute threshold (`balance_abs_threshold`) and a relative multiplier (`balance_rel_threshold`) (**Verified**, [SGLang Docs](https://docs.sglang.ai/docs/advanced_features/dp_dpa_router_guide), [LMSYS SGLang Router](https://lmsys.org/blog/2025-07-17-sglang-router/)).
+- **SGLang Router (`sgl-router`):** Tokenizes incoming requests and maintains a local **radix tree** built from engine-published KV-cache events (or delegates prefix lookup to an optional external KV indexer) to match cached prefixes at token granularity (`--policy cache_aware`, requiring at least `--cache-affinity-min-matched-tokens`, default `1024`, alongside `--policy session_aware` for session-header affinity). To prevent hot-spotting when many sessions share a popular prefix, `--affinity-mode balanced` samples an alternative engine and switches away from the preferred engine only when its load exceeds **both** a relative factor (`alternative * --affinity-load-factor`, default `4`) and an absolute gap (`alternative + --affinity-load-gap`), measured by `--affinity-balanced-by` (`prefill-tokens` by default, or `running-requests`), falling back to `power_of_two` when no preferred engine exists or admission caps are reached (**Verified**, [SGLang Router README](https://github.com/sgl-project/sglang/tree/main/sgl-router), [SGLang DP/DPA Router Guide](https://docs.sglang.ai/docs/advanced_features/dp_dpa_router_guide)).
 - **vLLM Production Stack + LMCache:** Coordinates block-aligned KV reuse (matching PagedAttention block hashes) and offloads KV tensors out of GPU HBM into a tiered hierarchy (CPU RAM, local NVMe, and remote shared storage) via **LMCache**, decoupling KV-cache survival from individual engine crashes and allowing cross-instance reuse when a request must spill to another replica (**Verified**, [vLLM Production Stack](https://github.com/vllm-project/production-stack), [LMCache](https://github.com/LMCache/LMCache)).
 
 Hosted API gateways cannot inspect provider GPU HBM or share KV tensors across separate cloud accounts—which means they must approximate these same locality guarantees at the **account/workspace/deployment** layer (**Inference**).
@@ -165,118 +183,185 @@ Hosted API gateways cannot inspect provider GPU HBM or share KV tensors across s
 
 To preserve prompt-cache hit rates across a heterogeneous pool of hosted API accounts (and optional self-hosted replicas) without creating hot spots or 429 storms, a production agent gateway should implement four coordinated subsystems (**Inference**).
 
-### 4.1 Affinity Key Hierarchy
+### 4.1 Stateful Continuation Binding and Affinity Key Hierarchy
 
-Never rely on a single optional header. Extract a canonical `affinity_key` using a deterministic fallback chain, always namespaced by `(tenant_id, logical_model_group)`:
+First, **separate provider-stateful continuations from stateless cache affinity.** Request fields that reference server-side conversation state—such as OpenAI's `previous_response_id` (which identifies a specific prior response and **changes on every continuation turn**) or provider-managed `thread_id` handles—cannot be hashed directly as a stable session key (hashing `previous_response_id` produces a different key every turn) and **cannot generally be replayed under a different upstream account, model, or provider** (**Inference**; [OpenAI Prompt Caching Guide](https://developers.openai.com/api/docs/guides/prompt-caching)). When a request carries a provider continuation reference:
+
+1. **Resolve to tenant-authorized origin:** Look up `(tenant_id, continuation_ref)` in a gateway state table mapping each response/thread ID to `(stable_session_id, origin_deployment, model_id)`. Reject cross-tenant references.
+2. **Route strictly to origin—or reconstruct explicitly:** Continue on `origin_deployment`. If `origin_deployment` is unavailable, **never** silently replay `previous_response_id` against another account. Either (a) explicitly reconstruct the full conversation history from gateway-stored transcripts and submit a fresh stateless request when the API/caller contract allows it, or (b) fail closed (e.g., `503 Service Unavailable` / `409 Conflict`) and let the caller decide whether to rebuild state.
+
+For stateless requests (or after resolving a continuation reference to its `stable_session_id`), extract a canonical `affinity_key` using a deterministic fallback chain, always namespaced by `(tenant_id, logical_model_group)`:
 
 ```text
 Incoming Agent Request
   │
-  ├─► 1. Explicit Session / Conversation ID
-  │      (x-session-id, metadata.session_id, previous_response_id, or thread_id)
-  │         └─ Highest precision: pins a single multi-turn agent trajectory
+  ├─► 0. Provider-Stateful Continuation Ref (previous_response_id, provider thread_id)
+  │        └─ Resolve via tenant-authorized map -> (stable_session_id, origin_deployment)
+  │           Hard-bound to origin_deployment; on outage, reconstruct full history or fail closed
+  │
+  ├─► 1. Explicit Stable Session / Conversation ID
+  │      (x-session-id, metadata.session_id, or resolved stable_session_id)
+  │         └─ Highest precision for stateless APIs: pins a single multi-turn agent trajectory
   │
   ├─► 2. Provider Cache Hint
   │      (request.prompt_cache_key)
   │         └─ Explicit workflow/shard hint; respects caller-chosen granularity
   │
-  ├─► 3. Canonical Prefix Fingerprint (Fallback for stateless/untagged CLIs)
-  │      SHA-256( canonical_json(tools) || system_prompt || messages[0] )
-  │         └─ Recovers cache locality even when the client omits session headers;
-  │            only hashes stable Turn-0 + first-message prefix so Turn t and Turn t+1
-  │            map to the exact same key as messages[] grows!
+  ├─► 3. Framed Prefix Fingerprint (Heuristic fallback for untagged CLIs)
+  │      SHA-256( len_frame(canonical_json(tools)) + len_frame(system) + len_frame(messages[0]) )
+  │         └─ Recovers locality when headers are omitted without hashing growing messages[];
+  │            heuristic only—not a unique or invariant session ID
   │
   └─► 4. Caller / Virtual Key ID (Last-resort coarse affinity)
          └─ Prevents cross-account thrashing for single-agent API keys
 ```
 
-A subtle trap in Level 3 is hashing the *entire* `messages` array: because `messages` grows on every turn, hashing the full array changes the key on every turn and defeats stickiness. Hashing only `tools + system + messages[0]` (the invariant root of the conversation) keeps the fingerprint stable across Turns 1 through $N$ while still separating distinct sessions (**Inference**).
+Two subtleties govern Level 3: first, **frame every component with explicit length prefixes** (or a structured canonical JSON array) rather than bare concatenation so distinct `(tools, system, messages[0])` tuples cannot collide across field boundaries. Second, treat Level 3 strictly as a **best-effort heuristic**, not a unique or invariant session identifier: mid-session context compaction, tool-list updates, or multiple sessions sharing the same initial prompt (`messages[0]`) can either shift the fingerprint or map distinct sessions to the same key (**Inference**).
 
 ### 4.2 Consistent Hashing with Bounded Loads (CHBL) + Soft-Pinned Lease Table
 
-Pure consistent hashing keeps sessions sticky when an upstream account is added or removed, but—as Mirrokni, Thorup, and Zadimoghaddam proved—unconstrained consistent hashing suffers $\Theta(\log n / \log\log n)$ load imbalance across $n$ backends (**Verified**, [Mirrokni, Thorup, & Zadimoghaddam, 2016/2017](https://arxiv.org/abs/1608.01350)). Their **Consistent Hashing with Bounded Loads (CHBL)** algorithm resolves this by capping every backend's load at $\lceil c \cdot m / n \rceil$ (for balancing factor $c = 1 + \epsilon > 1$, e.g., $c = 1.25$) and probing clockwise on the ring to the next backend with remaining capacity, preserving minimal key movement while guaranteeing bounded overload (**Verified**, [arXiv:1608.01350](https://arxiv.org/abs/1608.01350)).
+Pure consistent hashing keeps sessions sticky when an upstream account is added or removed, but—as Mirrokni, Thorup, and Zadimoghaddam proved—unconstrained consistent hashing suffers $\Theta(\log n / \log\log n)$ load imbalance across $n$ backends (**Verified**, [Mirrokni, Thorup, & Zadimoghaddam, 2016/2017](https://arxiv.org/abs/1608.01350)). Their **Consistent Hashing with Bounded Loads (CHBL)** algorithm caps every backend's load at $\lceil c \cdot m / n \rceil$ (for balancing factor $c = 1 + \epsilon > 1$, e.g., $c = 1.25$) and probes clockwise on the ring to the next backend with remaining capacity (**Verified**, [arXiv:1608.01350](https://arxiv.org/abs/1608.01350)).
 
-In a multi-account LLM gateway, pair CHBL with a **TTL-aligned soft-pin lease table** (stored in Redis for multi-replica gateways):
+Crucially, that theorem assumes **unit-weight balls** across homogeneous bins. A multi-account LLM gateway runs **weighted, heterogeneous token/RPM quotas** plus **persistent soft-pin leases**, so it cannot inherit the unit-ball CHBL bound automatically. It must enforce its own explicit admission control across both new placements and existing pins (**Inference**):
 
-1. **Lease lookup first:** Check `lease[affinity_key]`. If an active lease exists pointing to upstream $U$, prefer $U$—even if a new upstream account was recently added to the ring—so in-flight sessions never suffer a mid-conversation cache wipe during pool scaling.
-2. **TTL alignment:** Set `lease_ttl` slightly above the upstream provider's cache TTL (e.g., `6 minutes` for Anthropic's 5-minute ephemeral tier, `65 minutes` for Anthropic's 1-hour tier, `35 minutes` for OpenAI's 30-minute tier), refreshed on every successful response. Once a session goes idle past the provider's cache TTL, the lease expires naturally and CHBL rebalances the session cleanly on its next wake-up.
-3. **Cold placement via CHBL:** When no lease exists (new session or expired cache), compute the upstream via CHBL weighted by each account's effective ITPM/RPM quota and current active-session load, then write `lease[affinity_key] = U`.
+1. **Atomic placement & reservation (Redis Lua / CAS):** Concurrent Turn-1 requests for the same `affinity_key` must not independently pick different upstreams and overwrite each other's leases. Perform `get-or-place` atomically (e.g., Redis `SET NX` / Lua script returning `(upstream, generation)`): if an active lease exists and `upstream` is still in-pool and admitted under its current weighted token/RPM limits, reuse it; otherwise select via weighted CHBL over admitted upstreams and install the new lease atomically.
+2. **Stale-generation CAS refresh & real cache accounting:** Update a lease **only after confirmed successful completion**, guarded by `expected_generation` (so a slow in-flight request cannot overwrite a newer failover pin). Record **provider-reported eligible cache tokens** (`cache_read_tokens + cache_write_tokens`, or `usage_known=False` when the provider omits cache telemetry or the prompt was uncacheable)—never blindly record `total_prompt_tokens`, because a `200 OK` does not imply the entire prompt was cached.
+3. **Separate warmth TTL from lease TTL:** Setting `lease_ttl` slightly longer than `provider_cache_ttl` (e.g., `6 minutes` vs. Anthropic's `5-minute` ephemeral TTL) intentionally keeps the lease record alive across the boundary for observability and brief jitter, while **warmth checks (`is_warm`) strictly compare `now() - lease.last_hit_ts` against `provider_cache_ttl`**. Once a session stays idle past `lease_ttl`, the lease expires and CHBL rebalances the session cleanly on its next wake-up.
+4. **Shared cross-replica admission & waiter accounting:** In multi-replica gateways, track per-upstream in-flight requests, weighted token budgets, and 429 waiter slots in a shared atomic store (e.g., Redis counters/leases with TTL safety nets), acquiring slots atomically before waiting and releasing them in `finally` on completion, error, or caller cancellation.
 
-### 4.3 Wait-vs-Failover Economics on HTTP 429
+### 4.3 Wait-vs-Failover Economics, Error Classification, and Replay Safety
 
-When the pinned upstream $U$ returns HTTP `429` (rate limited) or hits a local concurrency cap, the gateway must **not** blindly fail over to a cold account. Instead, evaluate whether waiting briefly on warm upstream $U$ is cheaper and safer than paying a cold cache rewrite on fallback upstream $V$ (**Inference**):
+When an upstream returns an error, a production gateway must combine **economic wait-vs-failover gating** with **explicit error classification, `Retry-After` compliance, single-deadline budgeting, and post-commit replay safety** (**Inference**; [RFC 9110 §9.2.2, §10.2.3](https://www.rfc-editor.org/rfc/rfc9110.html)):
+
+- **Never fail over on caller/validation/policy errors:** HTTP `400`, `404` (unsupported model), `422`, or caller-scoped `403` (policy/content filter or caller auth) are terminal responses—return them directly to the caller without switching accounts or re-pinning. Only **account-scoped** failures (`401`/`403` upstream credential or billing failure, hard account quota exhaustion, or pre-commit `502`/`503`/`529` / transport failures) justify failover.
+- **Enforce post-commit & replay safety ([RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110.html)):** LLM inference uses `POST`, which is not inherently idempotent and may stream tokens incrementally. Once response headers or downstream tokens have been committed to the caller (`committed=True`), **never retry or switch upstreams** on a mid-stream failure—abort the stream cleanly. Even before downstream commit, retry `5xx` or transport errors only when the failure is known pre-commit/replay-safe (e.g., connection refused, upstream `503`/`529` before execution, or an explicit provider idempotency key is active).
+- **Honor `Retry-After` without shortening it ([RFC 9110 §10.2.3](https://www.rfc-editor.org/rfc/rfc9110.html)):** Parse both delay-seconds and HTTP-date formats. If `retry_after_sec` (plus jitter) exceeds either the economic `max_wait_sec` or the remaining overall request `deadline`, **bypass waiting** and proceed to bounded fallback (or return the `429`)—never clamp a long `Retry-After` down to fit the wait budget.
+- **Classify every retry result anew:** If a warm `429` waits and retries on `primary`, and the retry returns `400`, `403` (caller policy), cancellation, or a post-commit stream error, handle that new outcome directly instead of falling through into cold failover.
 
 ```python
-# Cache-Sticky Routing & Wait-vs-Failover Decision Engine (Pseudocode)
+# Cache-Sticky Routing, Error Classification & Wait-vs-Failover Engine (Pseudocode)
 
 def route_request(req, pool):
-    key = extract_affinity_key(req)              # session_id > prompt_cache_key > root_prefix_hash
-    lease = lease_store.get(key)
-    primary = lease.upstream if (lease and lease.upstream.in_pool) else chbl_select(key, pool)
+    deadline = now() + req.total_budget_sec
 
-    # Estimate whether primary is likely warm for this session
+    # 0. Provider-stateful continuation (e.g., previous_response_id) -> origin-bound
+    if req.continuation_ref is not None:
+        origin = state_store.resolve_origin(req.tenant_id, req.continuation_ref)
+        if origin is None:
+            return error_response(404, "unknown_or_unauthorized_continuation")
+        if not origin.upstream.in_pool or not admission.can_admit(origin.upstream, req):
+            if req.can_reconstruct_stateless:
+                req = reconstruct_stateless_request(req, origin.session_id)
+            else:
+                return error_response(503, "stateful_origin_unavailable")
+        else:
+            # Stateful origin cannot silently fail over to another account
+            return dispatch_origin_locked(origin, req, deadline)
+
+    # 1. Stateless affinity key + atomic lease placement/reservation
+    key = extract_affinity_key(req)  # stable session_id > prompt_cache_key > framed_prefix_hash > caller_id
+    lease = lease_store.get_or_place_atomic(
+        key,
+        is_usable=lambda u: u.in_pool and admission.can_admit(u, req),
+        selector=lambda: chbl_select_admitted(key, pool, req),
+    )
+    if lease is None:
+        return error_response(503, "no_admitted_upstream")
+    primary = lease.upstream
+
+    # Warmth uses provider_cache_ttl (not the longer lease_ttl) and verified cache usage
     is_warm = (
-        lease is not None
-        and lease.upstream == primary
+        lease.usage_known
         and (now() - lease.last_hit_ts) < primary.provider_cache_ttl
         and lease.last_cached_tokens >= primary.min_cache_tokens
     )
 
-    resp = try_dispatch(primary, req)
-    if resp.ok:
-        lease_store.refresh(key, primary, ttl=primary.lease_ttl, cached_tokens=resp.total_prompt_tokens)
-        return resp
+    outcome = try_dispatch(primary, req, deadline=deadline)
+    kind = classify_outcome(outcome)
 
-    # Hard auth/billing/5xx outage -> failover immediately (do not wait on dead upstream)
-    if resp.status in (401, 403, 500, 502, 503, 529) or resp.is_hard_quota_exhausted:
-        return failover_cold(req, key, exclude={primary}, repin=True)
+    if kind == "SUCCESS":
+        record_confirmed_success(key, lease, primary, outcome)
+        return outcome.resp
 
-    # Transient HTTP 429 (RPM / ITPM / concurrency burst)
-    if resp.status == 429:
-        retry_after = clamp(resp.retry_after_sec or default_backoff(primary), 0.5, 30.0)
+    # Terminal caller/policy errors, cancellations, or post-commit stream failures: never failover
+    if kind in ("CLIENT_OR_POLICY_TERMINAL", "CANCELLED", "POST_COMMIT_STREAM_ERROR", "NON_REPLAYABLE_5XX"):
+        return outcome.resp_or_error()
 
-        # Economic & ITPM-amplification gate:
-        #   - Cost of waiting: latency_penalty(retry_after)
-        #   - Cost of cold failover:
-        #       dollar_rewrite_delta = cached_tokens * (write_mult - read_mult) * base_price
-        #       itpm_amplification   = cached_tokens / max(1, est_new_tokens)
+    # Transient HTTP 429: honor full Retry-After; wait only if within both wait budget and deadline
+    if kind == "TRANSIENT_429":
+        retry_after = parse_retry_after_sec(outcome.resp)  # supports delay-seconds & HTTP-date
+        wait_base = retry_after if retry_after is not None else default_backoff(primary)
         max_wait_sec = compute_wait_budget(
             is_warm=is_warm,
-            cached_tokens=lease.last_cached_tokens if lease else 0,
+            cached_tokens=lease.last_cached_tokens if lease.usage_known else 0,
             write_to_read_ratio=primary.write_mult / primary.read_mult,
-            interactive_sla_sec=req.latency_budget_sec,   # e.g., 8s interactive, 25s background agent
+            interactive_sla_sec=req.latency_budget_sec,
+        )
+        jitter = bounded_jitter(wait_base)
+        remaining = deadline - now()
+
+        if is_warm and (wait_base + jitter) <= min(max_wait_sec, remaining):
+            if waiter_limiter.try_acquire(primary.id, req.id):  # atomic cross-replica slot
+                try:
+                    sleep_or_cancel(wait_base + jitter, req.cancel_token)
+                    if req.cancel_token.is_cancelled():
+                        return error_response(499, "client_cancelled")
+                    retry_outcome = try_dispatch(primary, req, deadline=deadline)
+                finally:
+                    waiter_limiter.release(primary.id, req.id)
+
+                retry_kind = classify_outcome(retry_outcome)
+                if retry_kind == "SUCCESS":
+                    record_confirmed_success(key, lease, primary, retry_outcome)
+                    return retry_outcome.resp
+                if retry_kind in ("CLIENT_OR_POLICY_TERMINAL", "CANCELLED", "POST_COMMIT_STREAM_ERROR", "NON_REPLAYABLE_5XX"):
+                    return retry_outcome.resp_or_error()
+                outcome, kind = retry_outcome, retry_kind  # re-classified retryable failure
+
+    # Account-scoped hard failure (401/403 account auth/billing, hard quota, replay-safe 502/503/529/transport)
+    # or warm 429 that exceeded wait budget / waiter cap / retry: bounded failover on eligible upstreams
+    if kind in ("ACCOUNT_HARD_FAILURE", "TRANSIENT_429"):
+        repin_on_success = (kind == "ACCOUNT_HARD_FAILURE") or should_repin(primary, lease)
+        return failover_cold_bounded(
+            req, key, lease, exclude={primary}, deadline=deadline,
+            max_attempts=2, repin_on_success=repin_on_success,
         )
 
-        if is_warm and retry_after <= max_wait_sec and primary.inflight_waiters < primary.max_waiters:
-            sleep_with_jitter(retry_after)                # bounded, jittered wait prevents thundering herd
-            retry_resp = try_dispatch(primary, req)
-            if retry_resp.ok:
-                lease_store.refresh(key, primary, ttl=primary.lease_ttl, cached_tokens=retry_resp.total_prompt_tokens)
-                return retry_resp
+    # Defensive fallback: never return None on any unhandled outcome
+    return outcome.resp_or_error()
 
-        # Failover only when wait budget is exceeded or retry still 429s.
-        # Keep original pin if primary is merely in brief cooldown; repin only if
-        # primary is unhealthy/saturated long-term or fallback now holds a larger warm prefix.
-        return failover_cold(req, key, exclude={primary}, repin=should_repin(primary, lease))
+
+def record_confirmed_success(key, lease, upstream, outcome):
+    # Provider-specific cache usage (never assume total_prompt_tokens was cached)
+    usage_known, cached_tokens = extract_provider_cache_tokens(upstream.provider, outcome.resp.usage)
+    lease_store.refresh_cas(
+        key,
+        expected_gen=lease.generation,
+        upstream=upstream,
+        ttl=upstream.lease_ttl,
+        last_hit_ts=now(),
+        usage_known=usage_known,
+        cached_tokens=cached_tokens,
+    )
 ```
 
-Why this gate works in production (**Inference**):
+Why this design holds up in production (**Inference**):
 
-- **Warm sessions absorb brief micro-bursts instead of amplifying them:** For a 100K-token agent session with a 12.5x–25x write/read spread and a ~100x ITPM amplification factor, waiting **2–8 seconds** (respecting the provider's `retry-after` header with jitter) on the warm account is overwhelmingly superior to failing over to a cold account that will immediately consume 100K ITPM and risk a secondary 429.
-- **Cold sessions fail over immediately:** If `is_warm` is `False` (Turn 1 of a new session, or an idle session whose cache already expired), `max_wait_sec = 0`—there is zero warm cache to protect, so the router immediately shifts the request to another healthy account in the pool.
-- **Bounded waiter cap prevents queue collapse:** Capping `primary.inflight_waiters` guarantees that if an account truly stalls (rather than experiencing a brief 429), overflow traffic spills cleanly instead of exhausting gateway memory or worker threads.
-- **Asymmetric re-pinning prevents ping-pong:** Once a failover request *does* pay the cold cache-write cost on fallback account $V$, bouncing back to account $U$ on the very next turn pays *another* write penalty if $U$'s cache has since expired or diverged. Re-pin to $V$ whenever $V$ successfully writes a fresh prefix while $U$ remains in cooldown; keep $U$ pinned only if $U$'s outage was sub-second and $U$ still holds the warmer history.
+- **Warm sessions absorb brief micro-bursts instead of amplifying them:** For a 100K-token agent session with a 12.5x–25x write/read spread and high ITPM amplification on Anthropic's Messages API, waiting **2–8 seconds** (respecting the full `Retry-After` plus jitter within the overall deadline) on the warm account avoids slamming a cold fallback account.
+- **Cold sessions fail over immediately:** When `is_warm` is `False` (Turn 1, expired `provider_cache_ttl`, or unknown/uncacheable usage), `max_wait_sec = 0`—there is no verified warm cache to protect, so the router shifts immediately to an admitted fallback account.
+- **Atomic waiter slots prevent queue collapse:** Acquiring shared waiter capacity atomically and releasing it in `finally` guarantees that stalled upstreams spill cleanly without leaking slots on timeouts or client cancellations.
+- **Asymmetric re-pinning prevents ping-pong:** Once a bounded fallback request *does* pay the cold cache-write cost on fallback account $V$, bouncing back to account $U$ on the very next turn pays *another* write penalty if $U$'s cache has since expired or diverged. Re-pin to $V$ via CAS whenever $V$ confirms a successful write while $U$ remains in cooldown; keep $U$ pinned only if $U$'s outage was sub-second and $U$ still holds the warmer history.
 
-### 4.4 Observability and Net Cache-Miss Attribution
+### 4.4 Observability and Net Cache-Miss Attribution (Estimates)
 
-Standard gateway dashboards report only aggregate `cache_hit_rate = cached_tokens / total_input_tokens`, which hides *why* misses occurred (Turn-1 cold starts, idle TTL expirations, prompt mutations, or gateway upstream switches). A cache-aware gateway should emit four attribution metrics per logical model group (**Inference**):
+Standard gateway dashboards report only aggregate `cache_hit_rate = cached_tokens / total_input_tokens`, which hides *why* misses occurred (Turn-1 cold starts, idle TTL expirations, provider evictions, prompt mutations, or gateway upstream switches). A cache-aware gateway should log structured per-turn evidence—**cache-domain identity** (account/workspace/project/region), **model and cache policy/TTL**, **prefix fingerprint change**, and **elapsed inter-turn gap**—and emit four attribution metrics per logical model group (**Inference**):
 
-1. **`upstream_switch_count` (per session):** How many times an active session switched upstream accounts within a single cache-TTL window. Healthy steady state is near `0`.
-2. **`cache_rewrite_after_switch_rate` vs. `same_upstream_rewrite_rate`:** Separating unexpected cache rewrites (where `cache_creation_input_tokens > 0.5 * prev_total_prompt_tokens`) by whether the upstream changed on that turn immediately isolates **gateway routing bugs** from **client-side prefix mutations** (e.g., an agent modifying tool schemas mid-session).
-3. **`net_cache_miss_cost_usd`:** Never report total request cost as "miss cost." Attribute the exact counterfactual penalty:
-   $$\text{net\_miss\_cost} = \text{unexpected\_rewrite\_tokens} \times (\text{write\_mult} - \text{read\_mult}) \times \text{base\_input\_price}$$
-   This measures the true recoverable dollar waste caused by cache-breaking hops.
-4. **`wait_vs_failover_savings`:** Track how many warm 429s succeeded after a bounded jittered wait—alongside the avoided cold-write tokens and avoided ITPM amplification—so operators can tune `max_wait_sec` empirically.
+1. **`upstream_switch_count` (per session):** How many times an active session switched isolated cache domains within a single `provider_cache_ttl` window. Healthy steady state is near `0`.
+2. **Stratified rewrite rates (`rewrite_after_switch_rate`, `same_domain_rewrite_rate`, `unknown_cause_rewrite_rate`):** A cache rewrite following an upstream switch **cannot by itself prove routing caused the miss**—TTL expiration, provider eviction, breakpoint changes, or client prefix mutations may coincide. Conversely, a same-domain rewrite is not always a client bug: it can also stem from provider-side overflow (e.g., OpenAI >15 RPM per prefix/key), cross-region inference drift, or cache eviction. Cross-tabulate rewrites against prefix-hash changes and inter-turn TTL gaps, and bucket ambiguous turns into `unknown` rather than over-attributing them.
+3. **`est_net_cache_miss_cost_usd` (counterfactual estimate):** Never report total request cost as "miss cost," and always label the counterfactual penalty as an **estimate** using provider-specific token fields (`cache_creation_input_tokens`, `cache_write_tokens`, or uncached `input_tokens`) and explicit units (dividing token counts by $10^6$ when base price is in USD/MTok):
+   $$\text{est\_net\_miss\_cost\_usd} = \frac{\text{est\_unexpected\_rewrite\_tokens}}{10^6} \times (\text{write\_or\_uncached\_mult} - \text{read\_mult}) \times \text{base\_input\_price\_usd\_per\_mtok}$$
+   Because providers bill writes, reads, and uncached tokens at different model-specific rates (e.g., `1.0x` vs. `1.25x` vs. `2.0x`/`2.5x` writes), compute this per provider/model tariff rather than with a single global multiplier.
+4. **`wait_vs_failover_savings`:** Track how many warm `429`s succeeded after a bounded jittered wait—alongside estimated avoided cold-write tokens and avoided ITPM demand—so operators can tune `max_wait_sec` empirically.
 
 ### 4.5 Co-Designing Agent Supervisors and Gateways Around Cache TTLs
 
@@ -299,7 +384,8 @@ Finally, prompt-cache affinity is a **co-design problem** between the LLM gatewa
 - **LiteLLM Router Documentation** (routing strategies, `session_affinity`, `deployment_affinity`, `deployment_affinity_ttl_seconds`, `session_affinity_repin_on_failover`, `max_parallel_requests`, cooldowns, and documented bypass conditions): [docs.litellm.ai/docs/routing](https://docs.litellm.ai/docs/routing)
 - **Kubernetes Gateway API Inference Extension (GAIE)** (`InferencePool` API, Endpoint Picker Protocol): [gateway-api-inference-extension.sigs.k8s.io](https://gateway-api-inference-extension.sigs.k8s.io/)
 - **llm-d Architecture & llm-d Router** (Endpoint Picker via Envoy `ext-proc`, Filter-Score-Pick prefix-cache-aware scheduling): [llm-d.ai/docs/architecture](https://llm-d.ai/docs/architecture), [github.com/llm-d/llm-d-router](https://github.com/llm-d/llm-d-router)
-- **SGLang Router / Model Gateway** (approximate radix-tree cache-aware routing, `balance_abs_threshold` and `balance_rel_threshold`): [docs.sglang.ai/docs/advanced_features/dp_dpa_router_guide](https://docs.sglang.ai/docs/advanced_features/dp_dpa_router_guide), [lmsys.org/blog/2025-07-17-sglang-router](https://lmsys.org/blog/2025-07-17-sglang-router/)
+- **SGLang Router (`sgl-router`)** (token-granularity radix tree from engine KV events, `cache_aware` / `session_aware` / `power_of_two`, `--affinity-mode balanced` with `--affinity-load-factor` and `--affinity-load-gap`): [github.com/sgl-project/sglang/tree/main/sgl-router](https://github.com/sgl-project/sglang/tree/main/sgl-router), [docs.sglang.ai/docs/advanced_features/dp_dpa_router_guide](https://docs.sglang.ai/docs/advanced_features/dp_dpa_router_guide)
 - **vLLM Production Stack & LMCache** (prefix-aware request routing, tiered GPU/CPU/SSD/remote KV-cache offloading and reuse): [github.com/vllm-project/production-stack](https://github.com/vllm-project/production-stack), [github.com/LMCache/LMCache](https://github.com/LMCache/LMCache)
 - **Mooncake** (KVCache-centric disaggregated prefill/decode architecture): [github.com/kvcache-ai/Mooncake](https://github.com/kvcache-ai/Mooncake)
 - **Consistent Hashing with Bounded Loads** (Mirrokni, Thorup, & Zadimoghaddam, 2016/2017): [arxiv.org/abs/1608.01350](https://arxiv.org/abs/1608.01350)
+- **RFC 9110 — HTTP Semantics** (§9.2.2 Idempotent Methods, §10.2.3 `Retry-After` delay-seconds and HTTP-date): [rfc-editor.org/rfc/rfc9110.html](https://www.rfc-editor.org/rfc/rfc9110.html)
