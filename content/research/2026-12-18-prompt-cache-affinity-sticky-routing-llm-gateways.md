@@ -60,7 +60,7 @@ Notice the industry convergence: on documented modern tiers, **cache reads are p
 
 ### 1.3 Quantitative Cost Math: The Mid-Conversation Rotation Penalty
 
-Consider a concrete illustrative agentic session operating under a **steady-state rolling/compacted context window** of **100,000 reusable prefix tokens** plus **2,000 new tokens** per turn (**102,000 identical total input tokens on every turn**, totaling **4.08M input tokens** over **40 turns**—whereas an uncompacted append-only session would grow monotonically each turn). We bill both scenarios against identical 102K-token inputs at a representative base input rate of $B = \$2.00 / \text{MTok}$ (the published base input rate for Claude Sonnet 5.5, with `1.25x` 5-minute write and `0.05x` read; we also show Anthropic's standard `0.10x` read tier for comparison) (**Verified** pricing multipliers, [Anthropic Prompt Caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching); scenario math **Inference**):
+Consider a concrete illustrative agentic workload with a **fixed, identical 100,000-token reusable prefix** (for example, a static system/workspace/codebase prefix) plus **2,000 new tokens** per turn (**102,000 identical total input tokens on every turn**, totaling **4.08M input tokens** over **40 turns**; note that naive sliding-window compaction of conversation history would alter the prefix and invalidate cache hits, while an uncompacted append-only history would grow monotonically each turn). We bill both scenarios against identical 102K-token inputs at a representative base input rate of $B = \$2.00 / \text{MTok}$ (the published base input rate for Claude Sonnet 5.5, with `1.25x` 5-minute write and `0.05x` read; we also show Anthropic's standard `0.10x` read tier for comparison) (**Verified** pricing multipliers, [Anthropic Prompt Caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching); scenario math **Inference**):
 
 - **Scenario A — Sticky Upstream (100% same account/workspace within TTL, no unexpected eviction):**
   - Turn 1 writes all 102K input tokens into cache at `1.25x`: $0.102 \times 1.25 \times \$2.00 = \$0.255$.
@@ -71,8 +71,8 @@ Consider a concrete illustrative agentic session operating under a **steady-stat
 - **Scenario B — Stateless Round-Robin Across $N = 4$ Isolated Accounts (each turn lands on an account whose cache is cold or expired because $N \times \Delta t_{\text{turn}} > \text{TTL}$):**
   - Every turn sends the exact same 102K input tokens and rewrites all 102K tokens cold at `1.25x`:
     - $40 \times (0.102 \times 1.25) \times \$2.00 = 40 \times \$0.255 = \mathbf{\$10.200}$ (**8.3x** Scenario A at `0.10x` read and **12.1x** at `0.05x` read across the session; **10.2x** and **17.0x** per warm turn).
-  - Even in a gentler case where a 4-account `simple-shuffle` pool keeps 4 warm copies alive simultaneously (because turns arrive every 10 seconds, well within the 5-minute TTL), the session still pays **4 cold writes instead of 1** and only matches the prefix from 3–4 turns ago on every hit—re-writing the intervening 6K–8K tokens on every hop.
-  - On a **1-hour TTL (`2.0x` write)** with cold misses on account switches, a cold 102K turn costs $\$0.408$ versus a warm turn of $\$0.028$ (`0.10x` read, **14.6x**) or $\$0.018$ (`0.05x` read, **22.7x**) (**Inference**).
+  - Separately, in a **growing append-only conversation** (where each turn appends 2K new tokens to uncompacted history) under a fast 10-second turn cadence across 4 `simple-shuffle` accounts (keeping 4 warm copies alive within a 5-minute TTL), the session still pays **4 cold writes instead of 1** and only matches the prefix from 3–4 turns ago on every hop—re-writing the intervening 6K–8K newly appended tokens on every switch.
+  - On a **1-hour TTL (`2.0x` write)** with cold misses on account switches in the fixed-prefix 102K workload, a cold turn costs $\$0.408$ versus a warm turn of $\$0.028$ (`0.10x` read, **14.6x**) or $\$0.018$ (`0.05x` read, **22.7x**) (**Inference**).
 
 In short, an unpinned multi-account pool with $N$ isolated accounts either **multiplies cold-write spend by up to $N$** (under fast turn cadences) or **destroys caching altogether** (under slower turn cadences where $N \times \Delta t_{\text{turn}} > \text{TTL}$). Note that switching accounts forces a cold miss specifically when the destination isolated domain holds no matching warm entry—and conversely, staying on the same domain still cannot prevent misses caused by TTL expiry, capacity eviction, or provider-side overflow (**Inference**).
 
@@ -224,10 +224,10 @@ Pure consistent hashing keeps sessions sticky when an upstream account is added 
 
 Crucially, that theorem assumes **unit-weight balls** across homogeneous bins. A multi-account LLM gateway runs **weighted, heterogeneous token/RPM quotas** plus **persistent soft-pin leases**, so it cannot inherit the unit-ball CHBL bound automatically. It must enforce its own explicit admission control across both new placements and existing pins (**Inference**):
 
-1. **Atomic placement & reservation (Redis Lua / CAS):** Concurrent Turn-1 requests for the same `affinity_key` must not independently pick different upstreams and overwrite each other's leases. Perform `get-or-place` atomically (e.g., Redis `SET NX` / Lua script returning `(upstream, generation)`): if an active lease exists and `upstream` is still in-pool and admitted under its current weighted token/RPM limits, reuse it; otherwise select via weighted CHBL over admitted upstreams and install the new lease atomically.
+1. **Separate lease validity from transient local admission (Redis Lua / CAS):** Concurrent Turn-1 requests for the same `affinity_key` must not independently pick different upstreams and overwrite each other's leases. Perform `get-or-place` atomically (e.g., Redis `SET NX` / Lua script returning `(upstream, generation)`): if an active lease exists and its `upstream` is still **in the pool** (`upstream.in_pool`), preserve that lease and its `generation`—do **not** silently replace a warm lease merely because local concurrency or token capacity is momentarily full. Replace the lease inside `get-or-place` only when no active lease exists or the pinned upstream has been removed from the pool; otherwise, let a transient local admission rejection flow through the warm wait gate in §4.3, and install a replacement lease only after a fallback attempt succeeds under the re-pin policy.
 2. **Stale-generation CAS refresh & real cache accounting:** Update a lease **only after confirmed successful completion**, guarded by `expected_generation` (so a slow in-flight request cannot overwrite a newer failover pin). Record **provider-reported eligible cache tokens** (`cache_read_tokens + cache_write_tokens`, or `usage_known=False` when the provider omits cache telemetry or the prompt was uncacheable)—never blindly record `total_prompt_tokens`, because a `200 OK` does not imply the entire prompt was cached.
 3. **Separate warmth TTL from lease TTL:** Setting `lease_ttl` slightly longer than `provider_cache_ttl` (e.g., `6 minutes` vs. Anthropic's `5-minute` ephemeral TTL) intentionally keeps the lease record alive across the boundary for observability and brief jitter, while **warmth checks (`is_warm`) strictly compare `now() - lease.last_hit_ts` against `provider_cache_ttl`**. Once a session stays idle past `lease_ttl`, the lease expires and CHBL rebalances the session cleanly on its next wake-up.
-4. **Shared cross-replica admission & waiter accounting:** In multi-replica gateways, track per-upstream in-flight requests, weighted token budgets, and 429 waiter slots in a shared atomic store (e.g., Redis counters/leases with TTL safety nets), acquiring slots atomically before waiting and releasing them in `finally` on completion, error, or caller cancellation.
+4. **Shared cross-replica admission reservations & waiter accounting:** In multi-replica gateways, track per-upstream in-flight requests, weighted token budgets, and 429 waiter slots in a shared atomic store (e.g., Redis counters/leases with TTL safety nets). Atomically reserve admission capacity (`admission.try_reserve`) before every primary, retry, or fallback dispatch, and release both admission reservations and waiter slots in `finally` blocks on completion, error, or caller cancellation so neither primary nor fallback paths can leak capacity.
 
 ### 4.3 Wait-vs-Failover Economics, Error Classification, and Replay Safety
 
@@ -249,20 +249,23 @@ def route_request(req, pool):
         origin = state_store.resolve_origin(req.tenant_id, req.continuation_ref)
         if origin is None:
             return error_response(404, "unknown_or_unauthorized_continuation")
-        if not origin.upstream.in_pool or not admission.can_admit(origin.upstream, req):
+        if not origin.upstream.in_pool:
             if req.can_reconstruct_stateless:
                 req = reconstruct_stateless_request(req, origin.session_id)
             else:
                 return error_response(503, "stateful_origin_unavailable")
         else:
-            # Stateful origin cannot silently fail over to another account
+            # Origin-locked dispatch: reserves admission atomically (with bounded wait if full),
+            # releases in finally, and never replays stateful IDs on another account.
             return dispatch_origin_locked(origin, req, deadline)
 
-    # 1. Stateless affinity key + atomic lease placement/reservation
+    # 1. Stateless affinity key + atomic lease lookup/placement
+    # Only replace an existing lease if its upstream was removed from the pool—
+    # NOT on transient local capacity exhaustion (which must enter the warm wait gate).
     key = extract_affinity_key(req)  # stable session_id > prompt_cache_key > framed_prefix_hash > caller_id
     lease = lease_store.get_or_place_atomic(
         key,
-        is_usable=lambda u: u.in_pool and admission.can_admit(u, req),
+        is_valid=lambda u: u.in_pool,
         selector=lambda: chbl_select_admitted(key, pool, req),
     )
     if lease is None:
@@ -276,7 +279,7 @@ def route_request(req, pool):
         and lease.last_cached_tokens >= primary.min_cache_tokens
     )
 
-    outcome = try_dispatch(primary, req, deadline=deadline)
+    outcome = dispatch_with_admission(primary, req, deadline=deadline)
     kind = classify_outcome(outcome)
 
     if kind == "SUCCESS":
@@ -287,9 +290,9 @@ def route_request(req, pool):
     if kind in ("CLIENT_OR_POLICY_TERMINAL", "CANCELLED", "POST_COMMIT_STREAM_ERROR", "NON_REPLAYABLE_5XX"):
         return outcome.resp_or_error()
 
-    # Transient HTTP 429: honor full Retry-After; wait only if within both wait budget and deadline
-    if kind == "TRANSIENT_429":
-        retry_after = parse_retry_after_sec(outcome.resp)  # supports delay-seconds & HTTP-date
+    # Transient HTTP 429 or local admission cap: honor full Retry-After; wait if within budget & deadline
+    if kind in ("TRANSIENT_429", "LOCAL_ADMISSION_FULL"):
+        retry_after = parse_retry_after_sec(outcome.resp) if kind == "TRANSIENT_429" else None
         wait_base = retry_after if retry_after is not None else default_backoff(primary)
         max_wait_sec = compute_wait_budget(
             is_warm=is_warm,
@@ -306,7 +309,7 @@ def route_request(req, pool):
                     sleep_or_cancel(wait_base + jitter, req.cancel_token)
                     if req.cancel_token.is_cancelled():
                         return error_response(499, "client_cancelled")
-                    retry_outcome = try_dispatch(primary, req, deadline=deadline)
+                    retry_outcome = dispatch_with_admission(primary, req, deadline=deadline)
                 finally:
                     waiter_limiter.release(primary.id, req.id)
 
@@ -318,9 +321,10 @@ def route_request(req, pool):
                     return retry_outcome.resp_or_error()
                 outcome, kind = retry_outcome, retry_kind  # re-classified retryable failure
 
-    # Account-scoped hard failure (401/403 account auth/billing, hard quota, replay-safe 502/503/529/transport)
-    # or warm 429 that exceeded wait budget / waiter cap / retry: bounded failover on eligible upstreams
-    if kind in ("ACCOUNT_HARD_FAILURE", "TRANSIENT_429"):
+    # Account-scoped hard failure or warm 429/local cap that exceeded wait budget / waiter cap / retry:
+    # failover_cold_bounded reserves admission atomically per candidate (releasing in finally)
+    # and updates the lease via CAS only on confirmed success when repin_on_success is True.
+    if kind in ("ACCOUNT_HARD_FAILURE", "TRANSIENT_429", "LOCAL_ADMISSION_FULL"):
         repin_on_success = (kind == "ACCOUNT_HARD_FAILURE") or should_repin(primary, lease)
         return failover_cold_bounded(
             req, key, lease, exclude={primary}, deadline=deadline,
@@ -329,6 +333,18 @@ def route_request(req, pool):
 
     # Defensive fallback: never return None on any unhandled outcome
     return outcome.resp_or_error()
+
+
+def dispatch_with_admission(upstream, req, deadline):
+    if req.cancel_token.is_cancelled():
+        return Outcome(err="cancelled")
+    reservation = admission.try_reserve(upstream, req)  # atomic weighted token/concurrency reservation
+    if reservation is None:
+        return Outcome(err="local_admission_full")
+    try:
+        return try_dispatch(upstream, req, deadline=deadline)
+    finally:
+        admission.release(reservation)  # always release on success, error, timeout, or cancellation
 
 
 def record_confirmed_success(key, lease, upstream, outcome):
