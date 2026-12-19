@@ -276,7 +276,7 @@ A production AI agent egress gateway must treat **Direct-Egress Mode** and **Pro
 
 ### 5.2 Reference Gateway Request Handler
 
-The following TypeScript-style pseudocode illustrates how a local sandbox egress gateway implements both modes cleanly—declaring strict input/normalization preconditions, typed SOCKS5/CONNECT wire encoding, fail-closed routing on misconfigured parent proxies, full DNS/dial error and timeout handling, controlled client error mapping, and the socket handoff contract (**Inference**; `dns.promises.lookup` rejection behavior **Verified**, [Node.js DNS Docs](https://nodejs.org/api/dns.html#dnspromiseslookuphostname-options); SOCKS5 address types **Verified**, [RFC 1928 §5](https://www.rfc-editor.org/rfc/rfc1928.html#section-5)):
+The following TypeScript-style pseudocode illustrates how a local sandbox egress gateway implements both modes cleanly—declaring strict input/normalization preconditions, typed SOCKS5/CONNECT wire encoding, fail-closed routing on misconfigured parent proxies, full DNS/dial error and deadline cleanup semantics, controlled client error mapping, and the socket handoff contract (**Inference**; `dns.promises.lookup` rejection behavior and `socket.setTimeout` idle-notification semantics **Verified**, [Node.js DNS Docs](https://nodejs.org/api/dns.html#dnspromiseslookuphostname-options), [Node.js `net` Docs](https://nodejs.org/api/net.html#socketsettimeouttimeout-callback); SOCKS5 address types and reply codes **Verified**, [RFC 1928 §5–§6](https://www.rfc-editor.org/rfc/rfc1928.html#section-5)):
 
 ```ts
 type EgressErrorCode =
@@ -354,15 +354,19 @@ async function handleConnectRequest(rawAuthority: string, ctx: ReqContext): Prom
     // === MODE 2: PROXY-CHAINED ===
     // Do NOT run local getaddrinfo() on hostnames!
     // Encode destination by normalized target kind:
-    //   SOCKS5 (RFC 1928 §5): hostname -> ATYP 0x03 (<=255 bytes), ipv4 -> 0x01, ipv6 -> 0x04
+    //   SOCKS5 (RFC 1928 §5): hostname -> ATYP 0x03 (<=255 octets), ipv4 -> 0x01, ipv6 -> 0x04
     //   HTTP CONNECT (RFC 9112 §3.2.3): [ipv6]:port or host:port
+    // Unencodable targets (e.g., Punycode hostname >255 octets for SOCKS5 or unsupported address type)
+    // throw GatewayError('INVALID_TARGET', 400, ...) before any upstream dial is attempted.
     const wireTarget = encodeUpstreamTarget(route.upstream.scheme, target);
     try {
+      // Helper resolves only after TCP + upstream CONNECT/SOCKS5 handshake complete;
+      // on error or deadline expiry, it removes listeners and destroys the unhanded-off socket before rejecting.
       const sock = await dialViaUpstreamProxy(route.upstream, wireTarget, {
         timeoutMs: ctx.connectTimeoutMs,
         stripHopByHopHeaders: true,
       });
-      return sock; // Caller clears timer, sends 200 Connection Established / SOCKS5 REP 0x00, and splices streams
+      return sock; // Caller sends 200 Connection Established / SOCKS5 REP 0x00 and splices streams
     } catch (err) {
       // CRITICAL: Never fall back to direct egress when an upstream proxy is configured.
       if (err instanceof UpstreamAuthError) {
@@ -430,10 +434,11 @@ async function handleConnectRequest(rawAuthority: string, ctx: ReqContext): Prom
     dialIp = allowed[0].address;
   }
 
-  // IP-pinned dial with explicit timeout: no second DNS lookup; caller preserves original hostname for TLS SNI / Host
+  // IP-pinned dial with explicit deadline: no second DNS lookup; caller preserves original hostname for TLS SNI / Host.
+  // Helper awaits 'connect' before resolving and destroys the unhanded-off socket + removes listeners on error/timeout.
   try {
     const sock = await netConnect({ host: dialIp, port: target.port, timeoutMs: ctx.connectTimeoutMs });
-    return sock; // Caller clears timer, sends 200 Connection Established / SOCKS5 REP 0x00, and splices streams
+    return sock; // Caller sends 200 Connection Established / SOCKS5 REP 0x00 and splices streams
   } catch (err) {
     if (err instanceof TimeoutError || err.code === 'ETIMEDOUT') {
       throw new GatewayError('DIRECT_CONNECT_TIMEOUT', 504, {
@@ -449,7 +454,7 @@ async function handleConnectRequest(rawAuthority: string, ctx: ReqContext): Prom
 }
 ```
 
-**Socket handoff contract:** Once `handleConnectRequest` resolves a connected `Socket`, the gateway clears the connect/handshake timer, writes the protocol-specific success response (`HTTP/1.1 200 Connection Established\r\n\r\n` for HTTP `CONNECT`, or a SOCKS5 `REP=0x00` succeeded reply with bound address/port per RFC 1928 §6), and splices/pipes the bidirectional streams so that any `error` or `close` event tears down both sockets cleanly (**Inference**).
+**Dial helper deadline, failure cleanup, and socket handoff contract:** Both `netConnect` and `dialViaUpstreamProxy` must resolve **only after** the underlying TCP connection (and, for parent proxies, the upstream `CONNECT` or SOCKS5 tunnel handshake) has succeeded. If any error occurs or `timeoutMs` expires before handoff, the helper must clear its deadline timer, detach its temporary event listeners, and explicitly call `socket.destroy()` before rejecting—preventing leaked sockets or dangling listeners after a timeout. When implementing `netConnect` on Node.js `net.connect`, the wrapper must explicitly await the `'connect'` event and enforce its own deadline: `socket.setTimeout` only emits an idle `'timeout'` notification and does **not** close the socket on its own (**Verified**, [Node.js `net` Docs](https://nodejs.org/api/net.html#socketsettimeouttimeout-callback)). Once `handleConnectRequest` resolves a connected `Socket`, the caller clears any remaining handshake timer, writes the protocol-specific success response (`HTTP/1.1 200 Connection Established\r\n\r\n` for HTTP `CONNECT`, or a SOCKS5 `REP=0x00` succeeded reply with bound address/port per RFC 1928 §6), and splices/pipes the bidirectional streams so that any `error` or `close` event tears down both sockets cleanly (**Inference**).
 
 ### 5.3 Handling Untrusted Upstream Proxies: Closing the Trust Gap
 
@@ -463,15 +468,16 @@ What if an organization runs AI agent sandboxes behind a **general-purpose upstr
 
 One reason DNS/SSRF bugs waste days of engineering time is that naive proxies collapse every refusal into an opaque `403 Forbidden` or `502 Bad Gateway`, or—worse—echo raw upstream proxy headers and diagnostic bodies straight back to an untrusted sandboxed agent. A production sandbox gateway should enforce a **controlled client status mapping** (for both HTTP `CONNECT` and SOCKS5 `REP` reply codes per RFC 1928 §6) while sending full forensic detail only to **operator audit logs** (**Inference**; client-redaction pattern **Verified**, [sandbox-runtime `ResolvedAddressDeniedError`](https://github.com/anthropic-experimental/sandbox-runtime/blob/main/src/sandbox/resolved-address-guard.ts); SOCKS5 reply codes **Verified**, [RFC 1928 §6](https://www.rfc-editor.org/rfc/rfc1928.html#section-6)):
 
-- **`INVALID_TARGET` (HTTP `400` / SOCKS5 `REP=0x01` or `0x08`):** Malformed authority, out-of-range port, unsupported address type, or invalid hostname/IP syntax rejected before policy or routing.
+- **`INVALID_TARGET` (HTTP `400` / SOCKS5 `REP=0x08` Address type not supported, or `REP=0x01` General failure for malformed/unencodable syntax):** Rejected before policy or routing on malformed authority, out-of-range port, invalid hostname/IP syntax, or in `encodeUpstreamTarget` when a normalized target cannot be encoded for the selected upstream protocol (for example, an ASCII Punycode hostname exceeding RFC 1928 §5's 255-octet `DOMAINNAME` limit).
 - **`DOMAIN_NOT_ALLOWED` & `LITERAL_IP_DENIED` (HTTP `403` / SOCKS5 `REP=0x02` Connection not allowed by ruleset):** Triggered in both modes on blocked hostnames, reserved local names, disallowed RFC 6890/metadata/host IP literals, or non-allowlisted public IP literals. Client receives a generic class message; operator log records the normalized target and matched RFC 6890 class or policy rule.
 - **`LOCAL_DNS_NON_PUBLIC` (HTTP `403` / SOCKS5 `REP=0x02`, direct mode only):** Client receives a generic restricted-address message with no raw IPs; operator log records the hostname, every resolved `A`/`AAAA` record, address family, and matched RFC 6890 block (e.g., `2001::/23`, `2001:db8::/32`, or `198.18.0.0/15`). Seeing `LOCAL_DNS_NON_PUBLIC` on a host that *should* be proxy-chained immediately flags a misconfigured `NO_PROXY` rule or a bug running local DNS ahead of upstream selection.
 - **`LOCAL_DNS_FAILED` (HTTP `502` / SOCKS5 `REP=0x04` Host unreachable, direct mode only):** `dns.promises.lookup` rejected (`ENOTFOUND`, `EAI_AGAIN`, `EAI_FAIL`), timed out, or returned no records.
-- **`DIRECT_CONNECT_TIMEOUT` (HTTP `504` / SOCKS5 `REP=0x06` TTL expired or `0x04`) & `DIRECT_CONNECT_FAILED` (HTTP `502` / SOCKS5 `REP=0x05` Connection refused or `0x04`, direct mode only):** Direct TCP dial to the pinned IP timed out or failed; operator log records the pinned IP and OS error code (`ETIMEDOUT`, `ECONNREFUSED`, `EHOSTUNREACH`).
+- **`DIRECT_CONNECT_TIMEOUT` (HTTP `504` / SOCKS5 `REP=0x01` General SOCKS server failure, direct mode only):** Local connect deadline expired before the TCP handshake completed (RFC 1928 §6 reserves `REP=0x06` for IP TTL expiration rather than local gateway timer expiry). Operator log records the pinned IP and timeout duration.
+- **`DIRECT_CONNECT_FAILED` (HTTP `502` / SOCKS5 `REP=0x05` Connection refused, `REP=0x04` Host unreachable, `REP=0x03` Network unreachable, or `REP=0x01` General failure, direct mode only):** Direct TCP dial to the pinned IP failed; map by actual OS error (`ECONNREFUSED` → `0x05`, `EHOSTUNREACH` → `0x04`, `ENETUNREACH` → `0x03`, other transport errors → `0x01`). Operator log records the pinned IP and OS error code.
 - **`UPSTREAM_PROXY_MISCONFIGURED` (HTTP `502` / SOCKS5 `REP=0x01` General failure):** Configured parent proxy URL is malformed or uses an unsupported scheme (such as `socks5://` instead of `socks5h://`); fails closed rather than downgrading to direct egress.
 - **`UPSTREAM_PROXY_AUTH_FAILED` (HTTP `502` / SOCKS5 `REP=0x01`):** Parent proxy rejected gateway credentials (`407 Proxy Authentication Required` or SOCKS5 auth failure). Never forward `407` or `Proxy-Authenticate` challenges to the sandboxed client; log the auth failure strictly to operator telemetry.
 - **`UPSTREAM_PROXY_REJECTED` (HTTP `403` / SOCKS5 `REP=0x02`):** Parent proxy refused the connection by policy. Client receives a generic refusal (no raw upstream body snippet or internal diagnostic banners); operator log records the upstream status code and a bounded, redacted body snippet.
-- **`UPSTREAM_PROXY_TIMEOUT` (HTTP `504` / SOCKS5 `REP=0x06` or `0x04`) & `UPSTREAM_PROXY_UNREACHABLE` (HTTP `502` / SOCKS5 `REP=0x01` or `0x04`):** Upstream proxy TCP/TLS/tunnel handshake timed out, failed, or returned an unexpected `5xx` error.
+- **`UPSTREAM_PROXY_TIMEOUT` (HTTP `504` / SOCKS5 `REP=0x01` General failure) & `UPSTREAM_PROXY_UNREACHABLE` (HTTP `502` / SOCKS5 `REP=0x01` General failure):** Upstream proxy TCP/TLS/tunnel handshake hit the local deadline, failed at the transport layer, or returned an unexpected `5xx` error.
 
 Finally, enforce one **non-negotiable fallback invariant**: **if an upstream proxy is configured for a destination (not matched by `NO_PROXY`) and is misconfigured, rejects authentication, or is unreachable, the gateway MUST fail closed—never silently downgrade to direct egress** (**Inference**). Silent fallback bypasses corporate audit logs, leaks host IP identity, and—worse—suddenly re-exposes the host's local network interfaces and poisoned local DNS to the sandboxed agent.
 
@@ -486,7 +492,7 @@ Finally, enforce one **non-negotiable fallback invariant**: **if an upstream pro
 - **RFC 6890 & RFC 8190 — Special-Purpose IP Address Registries**: [rfc-editor.org/info/rfc6890/](https://www.rfc-editor.org/info/rfc6890/)
 - **IANA IPv4 Special-Purpose Address Registry** (`0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`, `192.168.0.0/16`, `198.18.0.0/15`, `240.0.0.0/4`): [iana.org/assignments/iana-ipv4-special-registry](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml)
 - **IANA IPv6 Special-Purpose Address Registry** (`::1/128`, `::ffff:0:0/96`, `64:ff9b::/96`, `64:ff9b:1::/48`, `100::/64`, `2001::/23`, `2001::/32`, `2001:db8::/32`, `2002::/16`, `fc00::/7`, `fe80::/10`): [iana.org/assignments/iana-ipv6-special-registry](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)
-- **Node.js DNS Documentation** (`dns.promises.lookup(hostname, options)` OS resolver semantics and Promise rejection on lookup failure): [nodejs.org/api/dns.html#dnspromiseslookuphostname-options](https://nodejs.org/api/dns.html#dnspromiseslookuphostname-options)
+- **Node.js DNS & `net` Documentation** (`dns.promises.lookup(hostname, options)` OS resolver semantics and Promise rejection; `socket.setTimeout` idle-timeout notification without automatic close): [nodejs.org/api/dns.html#dnspromiseslookuphostname-options](https://nodejs.org/api/dns.html#dnspromiseslookuphostname-options), [nodejs.org/api/net.html#socketsettimeouttimeout-callback](https://nodejs.org/api/net.html#socketsettimeouttimeout-callback)
 - **Stripe Smokescreen** (Go HTTP `CONNECT` SSRF proxy: `safeResolve`, `selectTargetAddr`, `TemporarilyDeferredIPs`, `--deny-range`, `--most-specific-ip-rules`, `--upstream-https-proxy-addr`, `checkIfRequestShouldBeProxied`): [github.com/stripe/smokescreen](https://github.com/stripe/smokescreen), [pkg/smokescreen/smokescreen.go](https://github.com/stripe/smokescreen/blob/master/pkg/smokescreen/smokescreen.go)
 - **Squid Cache Configuration Reference (v2.6–v7)** (`never_direct` directive, `acl` `[slow]` `dst` vs. `[fast]` `dstdomain` and `-n` reverse-lookup flag): [squid-cache.org/Doc/config/never_direct/](https://www.squid-cache.org/Doc/config/never_direct/), [squid-cache.org/Doc/config/acl/](https://www.squid-cache.org/Doc/config/acl/)
 - **Envoy Proxy Documentation** (`envoy.filters.http.dynamic_forward_proxy` security warning & `dns_cache_config`, `CLUSTER_PROVIDED`, and `tcp_proxy` `tunneling_config` HTTP `CONNECT` upgrades): [envoyproxy.io/docs/envoy/latest/configuration/http/http_filters/dynamic_forward_proxy_filter](https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_filters/dynamic_forward_proxy_filter), [envoyproxy.io/docs/envoy/latest/intro/arch_overview/http/upgrades](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/http/upgrades)
