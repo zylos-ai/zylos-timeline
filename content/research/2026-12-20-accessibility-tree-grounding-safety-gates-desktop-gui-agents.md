@@ -142,19 +142,23 @@ Anthropic's Computer Use documentation explicitly warns that whenever an applica
          v = (crop_y + ((y_M - pad_y) / scaled_H) * crop_H) / H_C
          |
          v
-  [5] Map (u, v) to Backend Native Input Space I:
+  [5] Map (u, v) to Backend Native Input Space I (quantize before integer scaling):
          - macOS CGEvent:      x_L = ox_L + u * W_L,  y_L = oy_L + v * H_L
-         - Windows SendInput:  x_P = ox_P + u * W_P,  y_P = oy_P + v * H_P
-                               dx = round(((x_P - v_left) * 65535) / (v_width  - 1))  [VIRTUALDESK]
-                               dy = round(((y_P - v_top)  * 65535) / (v_height - 1))
+         - Windows SendInput:  px_P = ox_P + floor(u * W_P),  py_P = oy_P + floor(v * H_P)
+                               verify v_width >= 2, v_height >= 2,
+                                      px_P in [v_left, v_left + v_width - 1],
+                                      py_P in [v_top,  v_top  + v_height - 1]
+                               dx = round(((px_P - v_left) * 65535) / (v_width  - 1))  [VIRTUALDESK]
+                               dy = round(((py_P - v_top)  * 65535) / (v_height - 1))
+                               verify dx in [0, 65535], dy in [0, 65535]
          - Wayland NotifyAbs:  x_S = u * stream_logical_W,  y_S = v * stream_logical_H
          - Wayland libei:      x_E = reg_x + u * reg_W,     y_E = reg_y + v * reg_H
          |
          v
-  [6] Reject if Resolved Point Falls Outside Target Display/Region or Target Window Clip Rect
+  [6] Reject if Quantized/Resolved Hit Point Falls Outside Target Display/Region or Target Window Clip Rect
 ```
 
-Never silently clamp an out-of-image, letterbox-margin, or off-window coordinate onto the nearest boundary: clamping turns a hallucinated or stale coordinate into a real click on a window edge, scrollbar, close button, or adjacent application (**Inference**). Return `INVALID_COORDINATE` or `STALE_DISPLAY_TOPOLOGY` instead and force re-observation.
+Quantizing physical coordinates via `floor` before scaling into Windows `SendInput`'s `[0, 65535]` virtual-desktop range prevents fractional in-frame points from overshooting `65535`: on a `1920` px display downscaled to `1280` px, `x_M = 1279.9` yields `u * 1920 = 1919.85`, which quantizes to valid pixel index `px_P = 1919` and maps to `dx = 65535` (whereas scaling unquantized `1919.85` directly by `65535 / 1919` would overshoot to `65564`) (**Inference**). Validate virtual-desktop dimensions, the final integer range `[0, 65535]`, and the quantized hit point against the target window clip rect; never silently clamp an out-of-image, letterbox-margin, or off-window coordinate onto the nearest boundary, because clamping turns a hallucinated or stale coordinate into a real click on a window edge, scrollbar, close button, or adjacent application (**Inference**). Return `INVALID_COORDINATE` or `STALE_DISPLAY_TOPOLOGY` instead and force re-observation.
 
 ### 3.2 Ephemeral Element Indexing, Live Target Revalidation, and Residual TOCTOU
 
@@ -217,18 +221,18 @@ A **default-ALLOW** policy paired with a short English button-label denylist fai
 - **Shell / Code Execution Guard (Hard Boundary):** Block or escalate typing, pasting, and launcher shortcuts (`Cmd+Space`, `Win+R`, `Alt+F2`) into terminal/IDE shell processes unless explicitly allowlisted for the session.
 - **Dry-Run & Preview Mode:** Under `mode=dry_run`, render a non-interactive highlight overlay on the resolved target and return the live OS metadata and policy verdict without synthesizing input.
 
-A fail-closed local policy ruleset expresses these boundaries declaratively outside the model (**Inference**):
+A fail-closed local policy ruleset expresses these boundaries declaratively outside the model, separating missing security-critical metadata (`DENY`), per-app operation allowlists (`DENY` when disallowed), known permitted contexts requiring human approval (`CONFIRM`), and **positively scoped** autonomous `ALLOW` capabilities (**Inference**):
 
 ```yaml
 policy_version: 2
 evaluation: first_match_wins
 default_decision: DENY
-unknown_metadata_decision: DENY   # Unresolved app identity, password flag, focus, or hit-target fails closed
+unknown_metadata_decision: DENY   # Missing security-critical metadata (process identity, password flag, unresolved target) always fails closed
 
 allowed_apps:
   - id: "com.tinyspeck.slackmacgap"
     trusted_code_identity: "apple-team:BQR82RBBHL"
-    allowed_ops: ["ax_invoke", "click", "scroll"]
+    allowed_ops: ["ax_invoke", "click", "scroll", "type"]
 
 rules:
   - id: deny_sensitive_apps_and_withhold_capture
@@ -237,10 +241,10 @@ rules:
     withhold_capture: true
     reason: "Privileged credential and system-settings apps are out of scope"
 
-  - id: deny_untrusted_or_unlisted_app
-    match: { any_of: [{ process_identity_verified: false }, { app_in_allowlist: false }] }
+  - id: deny_untrusted_unlisted_or_disallowed_op
+    match: { any_of: [{ process_identity_verified: false }, { app_in_allowlist: false }, { op_in_app_allowed_ops: false }, { target_resolution: "UNKNOWN" }] }
     decision: DENY
-    reason: "Only verified allowlisted applications may receive agent actions"
+    reason: "Require verified allowlisted app, independently enforced allowed_ops, and resolvable target"
 
   - id: deny_password_or_secure_input
     match: { any_of: [{ is_password: true }, { password_metadata: "UNKNOWN" }, { secure_input_active: true }] }
@@ -249,22 +253,33 @@ rules:
     withhold_capture: true
     reason: "Credential fields, unknown password metadata, and Secure Input fail closed"
 
-  - id: confirm_opaque_or_fallback_targets
-    match: { app_in_allowlist: true, any_of: [{ target_resolution: "UNKNOWN" }, { op_in: ["coordinate_fallback", "type", "hotkey", "paste"] }] }
-    decision: CONFIRM
-    require_isolated_approval: true
-    reason: "Unverified targets, coordinate fallbacks, and text/hotkey/paste inputs require human approval"
-
   - id: heuristic_irreversible_escalation
-    match: { app_in_allowlist: true, role_in: ["AXButton", "Button", "AXMenuItem"], label_regex: "(?i)(pay|transfer|wire|delete|remove|send|submit|grant|allow|支付|转账|删除|发送|提交|允许)" }
+    match: { role_in: ["AXButton", "Button", "AXMenuItem"], label_regex: "(?i)(pay|transfer|wire|delete|remove|send|submit|grant|allow|支付|转账|删除|发送|提交|允许)" }
     decision: CONFIRM
     require_isolated_approval: true
     reason: "Heuristic irreversible-action escalation (defense-in-depth inside allowlisted apps)"
 
-  - id: allow_scoped_verified_navigation
-    match: { app_in_allowlist: true, target_resolution: "VERIFIED", op_in: ["ax_invoke", "click", "scroll"] }
+  - id: confirm_opaque_canvas_or_input_ops
+    match: { any_of: [{ target_resolution: "OPAQUE_CANVAS" }, { op_in: ["coordinate_fallback", "type", "hotkey", "paste"] }] }
+    decision: CONFIRM
+    require_isolated_approval: true
+    reason: "Known allowlisted opaque canvas or text/fallback input requires isolated approval and dispatch-time target revalidation"
+
+  - id: allow_positively_scoped_navigation
+    match:
+      target_resolution: "VERIFIED"
+      window_context_in: ["main_workspace"]
+      target_capability_in: ["channel_switch", "message_search_focus", "list_scroll"]
+      op_in: ["ax_invoke", "click", "scroll"]
     decision: ALLOW
 ```
+
+Note why autonomous `ALLOW` must match a **positively identified capability and window context** rather than any verified click inside an allowlisted app (**Inference**):
+
+- **Positive case (`ALLOW`):** Verified Slack `main_workspace` window, `op: "ax_invoke"` (in `allowed_ops`), `password_metadata: "NON_PASSWORD"`, `target_resolution: "VERIFIED"`, `target_capability: "channel_switch"` → matches `allow_positively_scoped_navigation` → `ALLOW`.
+- **Negative case — generic `"OK"` button (`DENY`):** Verified Slack delete-confirmation dialog (`window_context: "modal_dialog"`) with an ordinary `AXButton` labeled `"OK"`, `target_resolution: "VERIFIED"`, `op: "click"`, `target_capability: "UNCLASSIFIED"` → bypasses the label regex, fails `allow_positively_scoped_navigation`, and falls through to `default_decision: DENY` (an icon-only destructive button fails closed identically).
+- **Negative case — unresolved target (`DENY`) vs. allowlisted opaque canvas (`CONFIRM`):** An unreadable hit-target (`target_resolution: "UNKNOWN"`) or missing password flag (`password_metadata: "UNKNOWN"`) is denied at Rules 2–3 (`DENY`). By contrast, a known opaque canvas inside an allowlisted, non-password window (`target_resolution: "OPAQUE_CANVAS"`, `op: "click"` in `allowed_ops`) escalates to `CONFIRM` at Rule 5 and still requires a valid resolved window/hit-target at dispatch after approval.
+- **Negative case — disallowed operation (`DENY`):** `op: "paste"` in Slack fails `op_in_app_allowed_ops: false` at Rule 2 → `DENY` before reaching any `CONFIRM` rule.
 
 ### 4.3 Isolated Confirmation and Kill Switches at the Serialized Actuator Boundary
 
@@ -352,7 +367,7 @@ Teams operating desktop GUI agents in production should instrument the pipeline 
 
 - **Permissions, integrity, and stop-hooks checked at startup.** Preflight TCC Accessibility + Screen Recording on macOS, `PerMonitorV2` + process integrity level on Windows, and `RemoteDesktop` portal (`ConnectToEIS` vs. `Notify*` capability) on Wayland; fail closed if the trusted kill-switch/takeover monitor cannot be armed.
 - **Electron/Chromium activation handled cleanly.** Apply `AXManualAccessibility` / `AXEnhancedUserInterface` against the **application's `AXUIElement`** with bounded retry/backoff when web-content subtrees lag, and re-apply if the application restarts.
-- **Backend coordinate contracts tested adversarially.** Write automated geometry unit tests covering negative-origin secondary monitors, mixed scale factors (`1.0x` / `2.0x`, `150%` / `100%`), cropped/letterboxed captures, Windows `SendInput` `0–65535` `MOUSEEVENTF_VIRTUALDESK` mapping, Wayland stream-local/`ei_region` mapping, and **rejection** of non-finite, off-image, off-window, and stale-topology coordinates.
+- **Backend coordinate contracts tested adversarially.** Write automated geometry unit tests covering negative-origin secondary monitors, mixed scale factors (`1.0x` / `2.0x`, `150%` / `100%`), cropped/letterboxed captures, edge/fractional model coordinates (such as `x_M = 1279.9` on a `1280 → 1920` scale quantized to `px_P = 1919` / `dx = 65535`), Windows `SendInput` `0–65535` `MOUSEEVENTF_VIRTUALDESK` mapping, Wayland stream-local/`ei_region` mapping, and **rejection** of non-finite, off-image, off-window, and stale-topology coordinates.
 - **No blind coordinate replay.** Require `snapshot_epoch` matching, trusted process identity, live hit-test or keyboard-focus verification, and post-confirmation revalidation before every action; never auto-replay ambiguous irreversible actions.
 - **Secrets never enter model context.** Redact password-flagged fields, clipboard secrets, and configured sensitive windows across **both AX trees and screenshots**, and withhold capture when denylisted apps or Secure Input are active.
 - **Fail-closed gate, isolated confirmation, and serialized kill switch run locally.** Default to `DENY` with explicit `UNKNOWN` handling, isolate confirmation from all agent pointer/keyboard/AX actuators with one-use action-bound nonces, and enforce cancellation at a single serialized actuator boundary.
