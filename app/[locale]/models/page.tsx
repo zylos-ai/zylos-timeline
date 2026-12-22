@@ -1,5 +1,8 @@
 import { Fragment, type ReactNode } from "react";
+import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { notFound } from "next/navigation";
+import { routing } from "@/lib/i18n/routing";
 import catalog from "@/public/models.json";
 
 const runtimeNames = {
@@ -35,8 +38,14 @@ type PageProps = { params: Promise<{ locale: string }> };
 
 const runtimes: Record<RuntimeName, Runtime> = catalog.runtimes;
 
-export async function generateMetadata({ params }: PageProps) {
+async function getCatalogLocale({ params }: PageProps) {
   const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  return locale;
+}
+
+export async function generateMetadata(props: PageProps) {
+  const locale = await getCatalogLocale(props);
   const t = await getTranslations({ locale, namespace: "ModelCatalog" });
   return { title: t("title"), description: t("description") };
 }
@@ -173,8 +182,8 @@ function PricingTable({
   );
 }
 
-export default async function ModelCatalog({ params }: PageProps) {
-  const { locale } = await params;
+export default async function ModelCatalog(props: PageProps) {
+  const locale = await getCatalogLocale(props);
   setRequestLocale(locale);
   const t = await getTranslations({ locale, namespace: "ModelCatalog" });
   const format = new Intl.NumberFormat(locale, { maximumSignificantDigits: 21 });
