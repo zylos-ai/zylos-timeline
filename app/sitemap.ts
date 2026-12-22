@@ -1,5 +1,6 @@
 import { MetadataRoute } from 'next';
 import { getContent } from '@/lib/posts';
+import catalog from '@/public/models.json';
 
 export const dynamic = 'force-static';
 
@@ -41,6 +42,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
             lastModified: new Date('2026-11-29'),
             changeFrequency: 'yearly' as const,
             priority: 0.3,
+        },
+        {
+            path: '/models',
+            lastModified: new Date(catalog.updatedAt),
+            changeFrequency: 'weekly' as const,
+            priority: 0.5,
         },
         {
             path: '/terms',
