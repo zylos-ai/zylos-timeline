@@ -80,6 +80,10 @@ const invalidCases = [
   ["unknown nested field", "longContext.extra", (_, runtime) => { runtime.pricing["model-"].longContext.extra = 0; }],
   ["invalid long-context threshold", "longContext.inputTokenThreshold", (_, runtime) => { runtime.pricing["model-"].longContext.inputTokenThreshold = 0; }],
   ["invalid Claude fast multiplier", "fastModeMultiplier", (_, runtime) => { runtime.pricing["model-"].fastModeMultiplier = 0; }],
+  ["Claude fast multiplier in Codex pricing", 'codex.pricing["model-"].fastModeMultiplier', (data) => {
+    const codex = data.runtimes.codex;
+    codex.pricing["model-"] = { ...codex.serviceTiers.priority["model-"], fastModeMultiplier: 6 };
+  }],
   ["invalid priority price key", 'priority["model/"]', (data) => {
     data.runtimes.codex.serviceTiers.priority["model/"] = data.runtimes.codex.serviceTiers.priority["model-"];
   }],
