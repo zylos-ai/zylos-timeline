@@ -948,7 +948,7 @@
           "longContext": {
             "inputTokenThreshold": 272000,
             "input": 0.4,
-            "output": 1.7999999999999998,
+            "output": 1.8,
             "cacheRead": 0.04,
             "cacheCreation": 0.5
           }
@@ -1235,7 +1235,7 @@
             "longContext": {
               "inputTokenThreshold": 272000,
               "input": 0.8,
-              "output": 3.5999999999999996,
+              "output": 3.6,
               "cacheRead": 0.08,
               "cacheCreation": 1
             }
