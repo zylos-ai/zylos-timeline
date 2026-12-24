@@ -18,14 +18,12 @@ OpenTelemetry already distinguishes request and response model identifiers. Open
 
 Consider a code-review agent configured to use a model named `review-strong`. The name maps to a provider model. Its runtime starts successfully, receives a task, and eventually returns a sensible review. Several distinct facts are involved.
 
-| Information | Example | Where it comes from |
-| --- | --- | --- |
-| Desired setting | `review-strong` | User or workflow configuration |
-| Resolved target | Provider A, `reasoner-v3-20261201` | Model catalog and routing policy |
-| Outbound request | `reasoner-v3-20261201` | Adapter at time of API invocation |
-| Response-reported model | `reasoner-v2-20261001` | Response envelope or stream |
-| Serving provider | Provider B | Gateway or provider response metadata, when available |
-| Backend configuration | Opaque fingerprint | Provider-specific response metadata, when available |
+- **Desired setting.** The user or workflow configures `review-strong`.
+- **Resolved target.** The catalog and routing policy select Provider A and `reasoner-v3-20261201`.
+- **Outbound request.** The adapter sends `reasoner-v3-20261201` when invoking the API.
+- **Response-reported model.** The response envelope or stream reports `reasoner-v2-20261001`.
+- **Serving provider.** Gateway or provider metadata may identify Provider B.
+- **Backend configuration.** Provider-specific response metadata may include an opaque fingerprint.
 
 These identifiers are fictional. The example illustrates a mismatch between a resolved target and a provider-reported result. The cause still requires investigation. The runtime might have sent a different identifier, the gateway might have substituted another route, or the provider might use a response identifier the application has yet to recognize.
 
@@ -73,7 +71,7 @@ A model catalog often contains public labels, aliases, capability descriptions, 
 
 A production resolver should retain the desired setting and derive the requested identifier and route from the current applicable configuration. If a stored per-agent override no longer resolves, show the problem before the agent begins a capability-sensitive task. The user's valid override must survive a temporary outage. A change to the default or a workaround for a failed request should never silently rewrite the saved override.
 
-The model policy can remain small. A request specifies an allowed primary identity or alias resolution, an optional ordered set of fallback candidates, and any route restrictions required for that request. The chosen target and policy revision are captured at dispatch. A catalog refresh later in the day should affect subsequent resolution decisions and leave the evidence for an in-flight request interpretable.
+The model policy can remain small. A request specifies an allowed primary identity or alias resolution, an optional ordered set of fallback candidates, and any route restrictions required for that request. Validate the outbound target and route against that policy before dispatch, and capture the chosen target and policy revision. A catalog refresh later in the day should affect subsequent resolution decisions and leave the evidence for an in-flight request interpretable.
 
 Alias mappings need to be explicit. With a mutable alias, the accepted response identities may be defined by the provider's published mapping or by an administrator's deliberate policy for staying on the current release. A pinned experiment should allow its exact snapshot. The resolver should avoid stripping date suffixes, matching prefixes, or comparing human-readable display names across vendor namespaces. Such heuristics can group different releases or even different capability tiers together.
 
@@ -111,18 +109,16 @@ These distinctions matter in a long agent run. An initial call might use one mod
 
 The following statuses are a possible application design:
 
-| Observation | Interpretation and handling |
-| --- | --- |
-| Primary identity matches exactly | Accept as matching the reported identity. |
-| Response matches an explicitly allowed alias resolution | Accept and retain the returned identifier and catalog revision. |
-| Response matches an authorized backup | Mark the result as using an allowed alternative. If attempt history is visible, include the reason that selected it. |
-| Response identity conflicts with the allowed candidates | Surface the mismatch and apply the workflow's error handling. |
-| Model or required provider evidence is unavailable | Record unknown and avoid attributing the result to an unobserved identity. |
-| Response metadata contradicts itself | Flag a protocol or adapter anomaly and retain the conflicting values for diagnosis. |
+- **Exact primary match.** Accept the reported identity as matching the primary.
+- **Allowed alias resolution.** Accept and retain the returned identifier and catalog revision.
+- **Authorized backup.** Record an allowed alternative. If attempt history is visible, include the reason the backup was selected.
+- **Mismatch.** Surface the reported identity that falls outside the allowed candidates and apply the workflow's error handling.
+- **Unknown identity.** Record unknown when model or required provider evidence is missing.
+- **Conflicting metadata.** Flag a protocol or adapter anomaly and retain the conflicting values for diagnosis.
 
 Policy determines the consequence. A casual conversation may allow an alternative with a visible indication of the model actually used. An evaluation that must hold a version constant should stop when a substitution is observed or when required evidence is unavailable. An application with a strict provider restriction should also enforce eligible routes before request transmission. Finding a route violation afterward cannot reverse disclosure of the request.
 
-This separates a runtime's ability to return a result from its contractual ability to perform a task under a specific model policy. For an autonomous tool call, a mismatch discovered before the tool executes gives the runtime a practical opportunity to stop and ask for an authorized alternative.
+For autonomous tool calls under strict identity policy, use the final response assessment to decide whether to release an action. A mismatch gives the runtime an opportunity to stop and ask for an authorized alternative.
 
 ## 4. Streaming Requires a Metadata-Aware Adapter
 
@@ -133,7 +129,7 @@ An inference adapter should keep metadata alongside the content stream:
 - Associate every observation with the same logical response ID and attempt, according to the provider's protocol.
 - Extract identity fields from all applicable metadata-bearing events. Preserve the first observation, and treat contradictory metadata as an anomaly.
 - Keep completion status independent of identity status. A stream may report an identity and then fail midway through generation. Likewise, a completed stream can lack the identity field needed for policy enforcement.
-- Treat output requiring exact model attribution as provisional until the required metadata is available. If the response subsequently contradicts the initial observation, stop pending work and report the anomaly.
+- Under strict identity policy, buffer tool calls that can produce irreversible effects. Release them only when the provider protocol confirms successful completion and all required identity observations for that attempt have been reconciled against the captured policy. A late contradiction, missing required evidence, terminal error, or interruption before confirmed completion blocks those calls. Discard their buffered actions and record the outcome. Apply the tool's own authorization and argument checks before any execution.
 
 The OpenAI streaming reference also warns that interrupted Chat Completions streams may never deliver their optional final usage chunk. A missing usage observation should be recorded independently from model identity. It would be possible to know the reported model but have incomplete billing evidence for an interrupted stream. [Chat Completions streaming schema](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events).
 
@@ -143,18 +139,19 @@ For workflows that may retry after partial output, keep attempts isolated. If a 
 
 The current OpenTelemetry GenAI client inference convention gives concrete fields for several of these observations.
 
-| Attribute | What to record |
-| --- | --- |
-| `gen_ai.request.model` | Actual model identifier requested from the vendor, when available |
-| `gen_ai.response.model` | Model identifier returned in response metadata |
-| `gen_ai.provider.name` | Provider as known to instrumentation |
-| `gen_ai.response.id` | Identifier returned by the response |
-| `server.address` | GenAI server address, according to the convention's guidance on intermediaries |
-| `gen_ai.response.finish_reasons` | Finish reasons reported for generated choices |
+- **`gen_ai.request.model`.** Model identifier requested from the vendor, when available.
+- **`gen_ai.response.model`.** Model identifier returned in response metadata.
+- **`gen_ai.provider.name`.** Provider as known to instrumentation.
+- **`gen_ai.response.id`.** Identifier returned by the response.
+- **`server.address`.** GenAI server address, following the convention's guidance on intermediaries.
+- **`gen_ai.response.finish_reasons`.** Finish reasons reported for generated choices.
+- **`gen_ai.response.cached`.** Evidence of an entire response served from a response cache without invoking the model.
 
 The new GenAI semantic conventions repository marks the client inference span and model-related attributes as Development. Its table makes the requested model conditionally required if available and the returned model recommended. The old general semantic conventions registry marks these entries deprecated because they moved to the GenAI repository. Instrumentation should follow a selected convention version and accommodate migration as necessary. [Current client inference span convention](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/spans/gen_ai.client.inference.md), [former GenAI attribute registry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/).
 
 The convention also distinguishes provider knowledge from the underlying model identity. `gen_ai.provider.name` is derived from what instrumentation knows about the provider and identifies the provider-specific telemetry conventions in use. With an intermediary, additional response metadata may identify the backend. If the client cannot determine the hosting provider, preserve that uncertainty. [Provider attribute interpretation](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/spans/gen_ai.client.inference.md).
+
+Keep full-response cache evidence separate from the reported model. On a confirmed cache hit, that identifier may satisfy a response attribution policy, while the current call performed no model invocation. Preserve uncertainty about cache status when the evidence is absent. [OpenTelemetry client inference convention](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/spans/gen_ai.client.inference.md).
 
 An agent platform can add its own namespaced application attributes for desired selection, policy revision, chosen candidate, identity status and locally observed fallback reason. For example, an application could record `app.model.identity_status` on the logical inference span and create a child operation for each local upstream attempt. Application-specific attributes should remain distinguishable from the standard OpenTelemetry namespace. A route identifier that includes a private hostname should only go into an appropriately protected trace.
 
@@ -170,8 +167,15 @@ The following small Python example checks already-normalized model and provider 
 
 ```python
 def classify(requested, primary, alternatives, frames):
-    providers = {frame["provider"] for frame in frames if frame.get("provider")}
-    models = {frame["model"] for frame in frames if frame.get("model")}
+    providers = set()
+    models = set()
+    for frame in frames:
+        provider = frame.get("provider")
+        model = frame.get("model")
+        if provider is not None:
+            providers.add(provider)
+        if model is not None:
+            models.add(model)
 
     if len(providers) > 1 or len(models) > 1:
         return "conflicting_metadata"
@@ -200,6 +204,8 @@ def frame(identity):
 cases = [
     ("pinned", snapshot, {snapshot}, set(),
      [frame(snapshot)], "exact"),
+    ("single-pass stream", snapshot, {snapshot}, set(),
+     (observation for observation in [frame(snapshot)]), "exact"),
     ("alias", alias, {snapshot}, set(),
      [{"provider": provider}, {"model": snapshot[1]}],
      "accepted_resolution"),
@@ -223,10 +229,11 @@ for name, requested, primary, alternatives, frames, expected in cases:
     print(f"{name}: {status}")
 ```
 
-Running the extracted example with Python 3 produced the following output, with all eight assertions passing.
+Running the extracted example with Python 3 produced the following output, with all nine assertions passing.
 
 ```text
 pinned: exact
+single-pass stream: exact
 alias: accepted_resolution
 permitted backup: allowed_alternative
 silent substitution: mismatch
@@ -238,7 +245,7 @@ contradictory stream: conflicting_metadata
 
 The example uses a snapshot-specific policy for its alias case. An alias-only response lacks the required snapshot evidence, so it fails that strict policy's allow-list comparison. An application that intentionally accepts a floating alias can allow the alias string directly, and should record the granularity of the available evidence.
 
-The example assumes all frames belong to one response attempt and that the upstream adapter already identifies the provider when needed. It demonstrates policy classification with synthetic metadata. Provider authentication, alias lookup, JSON decoding, streaming event parsing, and validation of the actual upstream implementation require their own checks. In particular, the allowed-alternative case establishes that the returned identity was permitted by policy. It does not establish that a previous provider attempt failed.
+The example classifies response observations from one attempt. It accepts a finite iterable of normalized frames, including a single-pass iterator. The adapter supplies non-empty strings for available model and provider fields and leaves unavailable fields absent or null. Provider authentication, alias lookup, JSON decoding, and streaming event parsing belong to the adapter or resolver. Validate outbound targets and routes separately before dispatch. An allowed alternative describes the returned identity. Establishing a prior attempt failure requires attempt history.
 
 ## 7. Applying the Design to Agent Systems
 
@@ -246,9 +253,9 @@ For a multi-runtime agent platform, implementation can begin with the existing m
 
 1. Preserve the configured selection and resolved target using the existing configuration and inference records. Make stale overrides visible with the relevant runtime and endpoint. Avoid replacing the saved selection when a request uses an alternative.
 2. Capture the exact outbound identifier and identity metadata in each supported adapter. If a CLI wrapper exposes only its configured model in startup output, record that as launch evidence until richer response metadata becomes accessible.
-3. Apply the allowed model and provider policy before acting on results. A capability-sensitive automated workflow should stop or request an approved change when required evidence is missing or mismatched.
+3. Apply the allowed model and provider policy before acting on results. For irreversible tool calls under strict policy, wait for successful protocol completion and reconcile the attempt's identity evidence as described in §4. A capability-sensitive automated workflow should stop or request an approved change when required evidence is missing, conflicting, or mismatched.
 4. Provide a user-facing distinction between configured model and model reported for the latest call or run. Surface fallback and uncertainty in the relevant conversation or task result. For multiple calls, attach per-attempt detail to the trace.
 
-Verification should concentrate on the complete path from saved selection through execution to the resulting user-visible state. Exercise a supported selection, a documented alias resolution, an unavailable pinned model, an authorized fallback, an unexpected result, and a missing response identity. Include streaming fixtures where useful metadata arrives before the first text delta and where the stream ends before final usage is available. When a provider contract changes or a model becomes unavailable, reproduce the path with the same supported endpoint and authorization scope before inferring a cause.
+Verification should concentrate on the complete path from saved selection through execution to the resulting user-visible state. Exercise a supported selection, a documented alias resolution, an unavailable pinned model, an authorized fallback, an unexpected result, and a missing response identity. Test the strict action boundary with a matching stream that completes successfully and with streams that emit a complete tool call before a late identity conflict, terminal error, or interruption. The action stays buffered until successful completion with a policy match and is discarded in each failure case. Also check that interrupted streams can lack final usage. When a provider contract changes or a model becomes unavailable, reproduce the path with the same supported endpoint and authorization scope before inferring a cause.
 
 These changes allow a runtime to answer a concrete question about each inference call. Which model did the agent request, what identity did the response report, and did that observation satisfy the selection policy? That is enough to detect many accidental fallbacks, explain routing changes to users, and improve attribution of model evaluations and costs. A stronger claim about the executed model requires evidence from a trusted upstream provider that is specific to the operation.
