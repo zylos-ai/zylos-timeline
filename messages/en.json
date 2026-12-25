@@ -64,7 +64,8 @@
       "app": {
         "title": "Zylos App",
         "meta": "Android · coming to Google Play",
-        "body": "Connects to your Zylos. Chat with it and check on it on the go."
+        "body": "Connects to your Zylos. Chat with it and check on it on the go.",
+        "link": "Request Android beta access"
       }
     },
     "chatApps": "Plus the chat apps you already use, each a one-command component:",

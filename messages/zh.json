@@ -64,7 +64,8 @@
       "app": {
         "title": "Zylos App",
         "meta": "Android · 即将上架 Google Play",
-        "body": "连接到你的 Zylos，随时和它对话、看它在忙什么。"
+        "body": "连接到你的 Zylos，随时和它对话、看它在忙什么。",
+        "link": "申请 Android 试用"
       }
     },
     "chatApps": "还有你常用的聊天软件，每个都是一条命令安装的组件：",

@@ -5,13 +5,19 @@ import { Link } from "@/lib/i18n/navigation";
 import { arrowShift, card, h2, kicker, section, sub, wrap } from "./styles";
 import { RevealGroup, RevealItem } from "./motion";
 
-// Where Zylos runs and where you reach it. The App has no store link until it is on Google Play.
-type PlatformLink = { href: string; label: "platforms.server.link" | "platforms.dashboard.link" };
+// Where Zylos runs and where you reach it. The App links to the Android beta sign-up form until it is public on Google Play.
+const androidBetaFormUrl = "https://docs.google.com/forms/d/e/1FAIpQLScviD9bCc7TuSfeyhRBVVfAx4hu2Nx9Yfj-xGeOw0x2_rKxVQ/viewform";
+
+type PlatformLink = {
+    href: string;
+    label: "platforms.server.link" | "platforms.dashboard.link" | "platforms.app.link";
+    external?: boolean;
+};
 
 const platforms: { key: "server" | "dashboard" | "app"; icon: LucideIcon; link?: PlatformLink }[] = [
     { key: "server", icon: Server, link: { href: "/docs/getting-started/installation", label: "platforms.server.link" } },
     { key: "dashboard", icon: LayoutDashboard, link: { href: "/docs/dashboard", label: "platforms.dashboard.link" } },
-    { key: "app", icon: Smartphone },
+    { key: "app", icon: Smartphone, link: { href: androidBetaFormUrl, label: "platforms.app.link", external: true } },
 ];
 
 // Official channel components (docs: /docs/channels). Names that differ in Chinese come from messages.
@@ -20,6 +26,7 @@ const channels = [
     "discord", "whatsapp", "line", "teams", "zalo",
 ] as const;
 
+const platformLink = "group mt-3.5 inline-flex items-center gap-1.5 text-sm text-foreground transition-colors hover:text-primary";
 const chip = "inline-flex h-9 items-center gap-2 rounded-full border border-border bg-card px-3.5 text-sm";
 
 export function LandingChannels() {
@@ -41,12 +48,17 @@ export function LandingChannels() {
                             <h3 className="text-[17px] font-semibold tracking-[-0.01em]">{t(`platforms.${key}.title`)}</h3>
                             <div className="mt-1 font-mono text-[12.5px] text-subtle-foreground">{t(`platforms.${key}.meta`)}</div>
                             <p className="mt-3 flex-1 text-[14.5px] leading-relaxed text-muted-foreground">{t(`platforms.${key}.body`)}</p>
-                            {link && (
-                                <Link href={link.href} className="group mt-3.5 inline-flex items-center gap-1.5 text-sm text-foreground transition-colors hover:text-primary">
+                            {link && (link.external ? (
+                                <a href={link.href} target="_blank" rel="noopener noreferrer" className={platformLink}>
+                                    {t(link.label)}
+                                    <ArrowRight className={`h-[15px] w-[15px] ${arrowShift}`} />
+                                </a>
+                            ) : (
+                                <Link href={link.href} className={platformLink}>
                                     {t(link.label)}
                                     <ArrowRight className={`h-[15px] w-[15px] ${arrowShift}`} />
                                 </Link>
-                            )}
+                            ))}
                         </RevealItem>
                     ))}
                 </RevealGroup>
