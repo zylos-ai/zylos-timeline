@@ -137,14 +137,18 @@ Assistant Speaking (turn_id = T1, item_id = M1, played_ms)
   - Abort in-flight LLM & TTS streams (never flush old TTS)
   - Discard unplayed server/client buffers; freeze played_ms
         |
-[3. Reconcile Conversation History]
+[3. Reconcile History & Capture Input (Gate Closed)]
   - Truncate M1 to played_ms (or conservative bound)
-  - With create_response: false, send response.create only
-    after user input commits and truncate/reset succeeds
+  - Begin listening for T2 input while generation gate stays closed
+  - Mark history ready once truncate/reset is acknowledged
         |
-[4. Reconcile Pending Tool Calls & Start T2]
-  - Abort cancellable read-only tools; record side effects
-  - Transition to Listening (turn_id = T2)
+[4. Reconcile Pending Tool Calls]
+  - Abort cancellable read-only tools
+  - Record completed prior side effects (or mark pending/unknown)
+        |
+[5. Release Generation Gate for T2]
+  - With create_response: false, send response.create only after
+    input commits, history is ready, and side effects are recorded
 ```
 
 Notice the ordering at step 1: **invalidating the old `turn_id` happens before cancellation and buffer discard**. If cancellation runs first while the old `turn_id` is still accepted, late async chunks already in flight from the LLM or TTS can refill the playout queue after it is cleared.
@@ -171,7 +175,10 @@ The OpenAI Realtime API separates **response cancellation**, **response creation
 
 1. **Automatic interruption (`interrupt_response: true`, default):** When VAD detects speech (`input_audio_buffer.speech_started`), the **server** cancels the ongoing response automatically. The client does not need to send `response.cancel`; instead, it immediately stops local playout, discards queued and late audio for that item, measures the locally played duration (`audio_end_ms`), and sends `conversation.item.truncate` (`item_id`, `content_index`, `audio_end_ms`).
 2. **Manual interruption with VAD enabled (`interrupt_response: false`):** VAD still emits speech events (`speech_started` / `speech_stopped`), but the server lets the response continue until the application decides to interrupt (which is also required if the client wants a reversible pause before committing cancellation). When it commits an interrupt, the client sends `response.cancel` **only if a response is still in flight**, targeting its `response_id`. If server generation already finished while audio was still queued on the client, `response.cancel` can return an error (the session remains unaffected), and the client still must stop playout, discard queued/late audio, and send `conversation.item.truncate`.
-3. **Push-to-talk (`turn_detection: null`):** With VAD disabled, the server does not emit VAD speech events. The client drives interruption and turn boundaries directly from press/release events—sending `response.cancel` if a response is in flight, stopping playout and truncating (or sending `output_audio_buffer.clear` over WebRTC), appending audio while held, and explicitly sending `input_audio_buffer.commit` and `response.create` on release.
+3. **Push-to-talk (`turn_detection: null`, transport-specific):** With VAD disabled, the server does not emit VAD speech events; press/release events drive interruption and input commit differently by transport ([OpenAI Realtime push-to-talk](https://developers.openai.com/api/docs/guides/realtime-conversations#push-to-talk)):
+   - *WebSocket:* On press down, start recording locally, send `response.cancel` if a response is in progress, and if audio is playing stop local playout and send `conversation.item.truncate`. On release, send `input_audio_buffer.append` with the captured audio followed by `input_audio_buffer.commit`.
+   - *WebRTC / SIP:* Because media and control travel on separate channels, on press down send `input_audio_buffer.clear` to discard prior input, `response.cancel` if a response is in progress, and `output_audio_buffer.clear` if output playback is active (which also truncates the conversation). On release, send `input_audio_buffer.commit`.
+   - In both paths, release requests input commit, while sending `response.create` remains subject to the history and tool-reconciliation gates below (including when a quick release races with truncation confirmation).
 4. **Truncation semantics and enforceable history gating (`create_response: false`):** `conversation.item.truncate` cuts the server-side audio at `audio_end_ms` and **deletes the server-side text transcript** for that item—no word-aligned spoken prefix survives on the server—confirming with `conversation.item.truncated`. Crucially, if `turn_detection.create_response` stays at its default `true`, a short user interruption can hit VAD stop and trigger the next server response *while* the client is still measuring cutoff or *after* truncation is rejected; blocking local playback cannot undo a generation that already read stale server history. For enforceable gating, configure `turn_detection.create_response: false` before the turn (keeping VAD enabled if desired), and explicitly send `response.create` only after the user input is committed and the matching `conversation.item.truncated` acknowledgment arrives (or conversation history has been rebuilt/reset after a rejection or disconnect).
 
 A **cascaded STT–LLM–TTS pipeline** needs a separate alignment step because the LLM has no native audio buffer: retain word- or character-level timestamps from TTS (such as ElevenLabs `alignment`) to map `played_ms` to the spoken prefix. When device-level playout timing is unavailable, fall back to a **conservative played boundary** (subtracting estimated output-buffer latency or committing only fully confirmed chunks) and mark the stored assistant turn as interrupted so the LLM does not assume unspoken text was heard.
