@@ -203,6 +203,7 @@
       "description": "用浏览器打开，从 Origin 对话开始，再接入你常用的渠道。"
     },
     "windowLabel": "示例：Claude Code 运行引擎",
+    "replay": "重播演示",
     "line0": "zylos init",
     "line1": "正在检查前置条件...",
     "line2": "tmux, git, PM2, Claude Code 已安装",

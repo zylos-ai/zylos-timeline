@@ -3,7 +3,7 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/lib/i18n/navigation";
 import { contentLang } from "@/lib/content-lang";
 import type { ContentItem } from "@/lib/posts";
-import { btnSecondary, card, h2, kicker, section, sub, wrap } from "./styles";
+import { arrowShift, btnSecondary, card, h2, kicker, section, sub, wrap } from "./styles";
 
 export function LandingLatestResearch({ posts, total }: { posts: ContentItem[]; total: number }) {
     const t = useTranslations("LatestResearch");
@@ -20,7 +20,7 @@ export function LandingLatestResearch({ posts, total }: { posts: ContentItem[]; 
                     <div className="flex flex-wrap gap-3">
                         <Link href="/research" className={btnSecondary}>
                             {t("browse")}
-                            <ArrowRight />
+                            <ArrowRight className={arrowShift} />
                         </Link>
                         <a href="https://github.com/zylos-ai/zylos-core" target="_blank" rel="noopener noreferrer" className={btnSecondary}>
                             <Github />
@@ -38,7 +38,7 @@ export function LandingLatestResearch({ posts, total }: { posts: ContentItem[]; 
                             key={post.slug}
                             href={`/research/${post.slug}`}
                             lang={contentLang(post.title, post.description)}
-                            className={`${card} flex flex-col gap-2.5 p-[22px] transition-colors hover:border-subtle-foreground`}
+                            className={`${card} flex flex-col gap-2.5 p-[22px] transition-[border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-subtle-foreground`}
                         >
                             <time dateTime={post.date} className="font-mono text-[12.5px] text-subtle-foreground">{post.date}</time>
                             <h3 className="text-base font-semibold leading-snug">{post.title}</h3>

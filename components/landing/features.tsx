@@ -1,6 +1,7 @@
 import { useMessages, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { card, h2, kicker, section, sub, wrap } from "./styles";
+import { RevealGroup, RevealItem } from "./motion";
 
 // Each feature is shown as a short scene: a few timestamped lines, then the title and description.
 // Row kinds: you / agent = chat bubbles, note = system line (tone sets its dot), cmd = a terminal line,
@@ -137,9 +138,9 @@ export function LandingFeatures() {
                 <h2 className={h2}>{t("heading")}</h2>
                 <p className={sub}>{t("subheading")}</p>
 
-                <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <RevealGroup className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" stagger={0.04}>
                     {scenes.map(({ key, rows }) => (
-                        <div key={key} className={cn(card, "flex flex-col overflow-hidden")}>
+                        <RevealItem key={key} className={cn(card, "flex flex-col overflow-hidden transition-colors duration-150 hover:border-subtle-foreground/60")}>
                             <div className="flex flex-1 flex-col gap-1.5 border-b border-border bg-muted px-4 py-4" aria-hidden="true">
                                 {rows((id) => lines[key][id]).map((row, i) => (
                                     <SceneRow key={i} row={row} you={t("you")} />
@@ -167,9 +168,9 @@ export function LandingFeatures() {
                                     </p>
                                 )}
                             </div>
-                        </div>
+                        </RevealItem>
                     ))}
-                </div>
+                </RevealGroup>
             </div>
         </section>
     );
