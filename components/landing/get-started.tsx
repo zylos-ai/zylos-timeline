@@ -1,21 +1,25 @@
 import { useLocale, useTranslations } from "next-intl";
 import { openmaxZylosUrl } from "./openmax";
 import { h2, kicker, section, sub, wrap } from "./styles";
+import { TerminalDemo, type TerminalLine } from "./terminal-demo";
 
 const steps = ["install", "signIn", "hello"] as const;
 
 // Terminal lines: [kind, message key]. Kinds set the colour, like zylos init's own output.
-const lines = [
+const lineSpecs = [
     ["cmd", "line0"], ["info", "line1"], ["ok", "line2"], ["ok", "line3"], ["info", "line4"],
     ["ok", "line5"], ["ok", "line6"], ["ok", "line7"], ["done", "line8"],
 ] as const;
 
-const lineClass = { cmd: "text-white", info: "text-[#7fa8ff]", ok: "text-[#5fd08f]", done: "text-white" } as const;
-const marker = { cmd: "", info: "ℹ ", ok: "✔ ", done: "" } as const;
-
 export function LandingGetStarted() {
     const t = useTranslations("Start");
     const locale = useLocale() === "zh" ? "zh" : "en";
+
+    const lines: TerminalLine[] = lineSpecs.map(([kind, key]) => ({
+        key,
+        kind,
+        text: t(key),
+    }));
 
     return (
         <section className={section}>
@@ -53,23 +57,11 @@ export function LandingGetStarted() {
                     </p>
                 </div>
 
-                <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-term shadow-card">
-                    <div className="flex h-[38px] items-center gap-[7px] border-b border-white/5 px-3.5" aria-hidden="true">
-                        <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
-                        <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
-                        <i className="h-2.5 w-2.5 rounded-full bg-white/15" />
-                        <em className="ml-auto font-mono text-xs not-italic text-[#7d879a]">{t("windowLabel")}</em>
-                    </div>
-                    <pre className="overflow-x-auto px-[22px] py-5 font-mono text-[13.5px] leading-[1.9] text-term-foreground">
-                        {lines.map(([kind, key]) => (
-                            <div key={key} className={kind === "cmd" || kind === "done" ? lineClass[kind] : undefined}>
-                                {kind === "cmd" ? "> " : null}
-                                {marker[kind] && <span className={lineClass[kind]}>{marker[kind]}</span>}
-                                {t(key)}
-                            </div>
-                        ))}
-                    </pre>
-                </div>
+                <TerminalDemo
+                    lines={lines}
+                    windowLabel={t("windowLabel")}
+                    replayLabel={t("replay")}
+                />
             </div>
         </section>
     );

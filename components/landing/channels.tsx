@@ -2,7 +2,8 @@ import { ArrowRight, LayoutDashboard, Server, Smartphone } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/lib/i18n/navigation";
-import { card, h2, kicker, section, sub, wrap } from "./styles";
+import { arrowShift, card, h2, kicker, section, sub, wrap } from "./styles";
+import { RevealGroup, RevealItem } from "./motion";
 
 // Where Zylos runs and where you reach it. The App has no store link until it is on Google Play.
 type PlatformLink = { href: string; label: "platforms.server.link" | "platforms.dashboard.link" };
@@ -31,9 +32,9 @@ export function LandingChannels() {
                 <h2 className={h2}>{t("heading")}</h2>
                 <p className={sub}>{t("subheading")}</p>
 
-                <div className="mt-9 grid grid-cols-1 gap-4 md:grid-cols-3">
+                <RevealGroup className="mt-9 grid grid-cols-1 gap-4 md:grid-cols-3" stagger={0.05}>
                     {platforms.map(({ key, icon: Icon, link }) => (
-                        <div key={key} className={`${card} flex flex-col p-6`}>
+                        <RevealItem key={key} className={`${card} flex flex-col p-6 transition-colors duration-150 hover:border-subtle-foreground/60`}>
                             <div className="mb-4 grid h-9 w-9 place-items-center rounded-[9px] border border-border bg-muted text-foreground">
                                 <Icon className="h-[18px] w-[18px]" />
                             </div>
@@ -41,14 +42,14 @@ export function LandingChannels() {
                             <div className="mt-1 font-mono text-[12.5px] text-subtle-foreground">{t(`platforms.${key}.meta`)}</div>
                             <p className="mt-3 flex-1 text-[14.5px] leading-relaxed text-muted-foreground">{t(`platforms.${key}.body`)}</p>
                             {link && (
-                                <Link href={link.href} className="mt-3.5 inline-flex items-center gap-1.5 text-sm text-foreground transition-colors hover:text-primary">
+                                <Link href={link.href} className="group mt-3.5 inline-flex items-center gap-1.5 text-sm text-foreground transition-colors hover:text-primary">
                                     {t(link.label)}
-                                    <ArrowRight className="h-[15px] w-[15px]" />
+                                    <ArrowRight className={`h-[15px] w-[15px] ${arrowShift}`} />
                                 </Link>
                             )}
-                        </div>
+                        </RevealItem>
                     ))}
-                </div>
+                </RevealGroup>
 
                 <p className="mt-10 text-[15px] text-muted-foreground">{t("chatApps")}</p>
                 <ul className="mt-4 flex flex-wrap gap-2.5">
@@ -56,9 +57,9 @@ export function LandingChannels() {
                         <li key={key} className={chip}>{t(`names.${key}`)}</li>
                     ))}
                     <li>
-                        <Link href="/docs/channels" className={`${chip} text-muted-foreground hover:text-foreground hover:border-subtle-foreground transition-colors`}>
+                        <Link href="/docs/channels" className={`group ${chip} text-muted-foreground hover:text-foreground hover:border-subtle-foreground transition-colors`}>
                             {t("all")}
-                            <ArrowRight className="h-[15px] w-[15px]" />
+                            <ArrowRight className={`h-[15px] w-[15px] ${arrowShift}`} />
                         </Link>
                     </li>
                 </ul>

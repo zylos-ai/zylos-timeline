@@ -1,7 +1,8 @@
 import { ArrowRight, Check, HardDrive, Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/lib/i18n/navigation";
-import { card, h2, kicker, section, wrap } from "./styles";
+import { arrowShift, card, h2, kicker, section, wrap } from "./styles";
+import { RevealGroup, RevealItem } from "./motion";
 
 const runtimes = [
     { name: "Claude Code", key: "claude" },
@@ -19,8 +20,8 @@ export function LandingOwn() {
                 <div className={kicker}>{t("kicker")}</div>
                 <h2 className={`${h2} max-w-[760px]`}>{t("heading")}</h2>
 
-                <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div className={`${card} flex flex-col p-6`}>
+                <RevealGroup className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-2" stagger={0.06}>
+                    <RevealItem className={`${card} flex flex-col p-6 transition-colors duration-150 hover:border-subtle-foreground/60`}>
                         <h3 className="mb-2 text-[17px] font-semibold tracking-[-0.01em]">{t("plan.title")}</h3>
                         <p className="text-[14.5px] leading-relaxed text-muted-foreground">{t("plan.body")}</p>
                         <ul className="mt-5 flex flex-col gap-2">
@@ -31,13 +32,13 @@ export function LandingOwn() {
                                 </li>
                             ))}
                         </ul>
-                        <Link href="/docs/getting-started/runtimes" className="mt-4 inline-flex items-center gap-1.5 text-sm text-foreground transition-colors hover:text-primary">
+                        <Link href="/docs/getting-started/runtimes" className="group mt-4 inline-flex items-center gap-1.5 text-sm text-foreground transition-colors hover:text-primary">
                             {t("plan.link")}
-                            <ArrowRight className="h-[15px] w-[15px]" />
+                            <ArrowRight className={`h-[15px] w-[15px] ${arrowShift}`} />
                         </Link>
-                    </div>
+                    </RevealItem>
 
-                    <div className={`${card} grid grid-cols-1 gap-6 p-6 sm:grid-cols-[1fr_200px]`}>
+                    <RevealItem className={`${card} grid grid-cols-1 gap-6 p-6 transition-colors duration-150 hover:border-subtle-foreground/60 sm:grid-cols-[1fr_200px]`}>
                         <div>
                             <h3 className="mb-2 text-[17px] font-semibold tracking-[-0.01em]">{t("local.title")}</h3>
                             <p className="text-[14.5px] leading-relaxed text-muted-foreground">
@@ -67,8 +68,8 @@ export function LandingOwn() {
                                 ))}
                             </ul>
                         </div>
-                    </div>
-                </div>
+                    </RevealItem>
+                </RevealGroup>
             </div>
         </section>
     );

@@ -203,6 +203,7 @@
       "description": "Open it in your browser, start in Origin, then add the channels you use."
     },
     "windowLabel": "Example: Claude Code runtime",
+    "replay": "Replay demo",
     "line0": "zylos init",
     "line1": "Checking prerequisites...",
     "line2": "tmux, git, PM2, Claude Code installed",
