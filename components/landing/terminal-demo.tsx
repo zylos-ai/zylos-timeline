@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { useInView, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
+import { useHydrated } from "./motion";
 
 export type TerminalLine = {
     key: string;
@@ -32,12 +33,15 @@ export function TerminalDemo({
     replayLabel: string;
 }) {
     const containerRef = useRef<HTMLDivElement>(null);
+    const hydrated = useHydrated();
     const inView = useInView(containerRef, { once: true, amount: 0.35 });
     const reduced = useReducedMotion();
     const [runId, setRunId] = useState(0);
-    const [visibleCount, setVisibleCount] = useState(0);
+    // null = static/initial state (all lines readable in SSR/no-JS HTML).
+    const [step, setStep] = useState<number | null>(null);
 
-    const active = !reduced && (inView || runId > 0);
+    const animateEnabled = hydrated && !reduced;
+    const active = animateEnabled && (inView || runId > 0);
 
     useEffect(() => {
         if (!active) return;
@@ -45,7 +49,7 @@ export function TerminalDemo({
         let current = 0;
         const timer = window.setInterval(() => {
             current += 1;
-            setVisibleCount(current);
+            setStep(current);
             if (current >= lines.length) {
                 window.clearInterval(timer);
             }
@@ -54,11 +58,14 @@ export function TerminalDemo({
         return () => window.clearInterval(timer);
     }, [active, runId, lines.length]);
 
-    const finished = reduced || visibleCount >= lines.length;
+    const visibleCount = !animateEnabled ? lines.length : (step ?? 0);
+    const finished = !animateEnabled || visibleCount >= lines.length;
+    const hideReplay = hydrated && Boolean(reduced);
+    const replayDisabled = hideReplay || !finished;
 
     const handleReplay = () => {
-        if (reduced) return;
-        setVisibleCount(0);
+        if (replayDisabled) return;
+        setStep(0);
         setRunId((n) => n + 1);
     };
 
@@ -72,25 +79,24 @@ export function TerminalDemo({
                 <i className="h-2.5 w-2.5 rounded-full bg-white/15" aria-hidden="true" />
                 <i className="h-2.5 w-2.5 rounded-full bg-white/15" aria-hidden="true" />
                 <em className="ml-auto font-mono text-xs not-italic text-[#7d879a]">{windowLabel}</em>
-                {!reduced && (
-                    <button
-                        type="button"
-                        onClick={handleReplay}
-                        aria-label={replayLabel}
-                        title={replayLabel}
-                        className={cn(
-                            "ml-2 grid h-6 w-6 cursor-pointer place-items-center rounded text-[#7d879a] transition-all duration-150 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            finished ? "opacity-100" : "pointer-events-none opacity-0",
-                        )}
-                    >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                    </button>
-                )}
+                <button
+                    type="button"
+                    onClick={handleReplay}
+                    disabled={replayDisabled}
+                    aria-label={replayLabel}
+                    title={replayLabel}
+                    className={cn(
+                        "ml-2 grid h-6 w-6 cursor-pointer place-items-center rounded text-[#7d879a] transition-all duration-150 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:cursor-default",
+                        hideReplay ? "hidden" : finished ? "opacity-100" : "opacity-0",
+                    )}
+                >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                </button>
             </div>
             <pre className="overflow-x-auto px-[22px] py-5 font-mono text-[13.5px] leading-[1.9] text-term-foreground">
                 {lines.map(({ key, kind, text }, idx) => {
-                    const shown = reduced || idx < visibleCount;
-                    const isCursorLine = !reduced && active && !finished && idx === Math.max(0, visibleCount - 1);
+                    const shown = !animateEnabled || idx < visibleCount;
+                    const isCursorLine = animateEnabled && active && !finished && idx === Math.max(0, visibleCount - 1);
                     return (
                         <div
                             key={`${runId}-${key}`}
@@ -99,7 +105,6 @@ export function TerminalDemo({
                                 kind === "cmd" || kind === "done" ? lineClass[kind] : undefined,
                                 shown ? "opacity-100" : "opacity-0 select-none",
                             )}
-                            aria-hidden={!shown || undefined}
                         >
                             {kind === "cmd" ? "> " : null}
                             {marker[kind] && <span className={lineClass[kind]}>{marker[kind]}</span>}

@@ -62,19 +62,10 @@ export function LandingHero() {
         }, 2000);
     };
 
-    const enter = (delay: number, y = 8) =>
-        reduced
-            ? {}
-            : {
-                  initial: { opacity: 0, y },
-                  animate: { opacity: 1, y: 0 },
-                  transition: { duration: 0.36, delay, ease: EASE_OUT },
-              };
-
     return (
         <header className="pt-[128px] pb-10 text-center md:pt-[156px] md:pb-14">
             <div className={wrap}>
-                <motion.div {...enter(0, 6)}>
+                <div className="hero-enter">
                     <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-[13px] text-muted-foreground">
                         <span className="relative flex h-[7px] w-[7px]">
                             <span className="absolute inline-flex h-full w-full rounded-full bg-ok opacity-60 motion-safe:animate-ping" />
@@ -82,28 +73,28 @@ export function LandingHero() {
                         </span>
                         {t("badge")}
                     </span>
-                </motion.div>
+                </div>
 
-                <motion.h1
-                    {...enter(0.05)}
-                    className="mt-[22px] mb-5 text-[40px] font-bold leading-[1.04] tracking-[-0.035em] sm:text-[56px] md:text-[76px]"
+                <h1
+                    className="hero-enter mt-[22px] mb-5 text-[40px] font-bold leading-[1.04] tracking-[-0.035em] sm:text-[56px] md:text-[76px]"
+                    style={{ animationDelay: "50ms" }}
                 >
                     {t("title")}{" "}
                     <span className="inline-block whitespace-nowrap text-primary">{t("titleHighlight")}</span>
-                </motion.h1>
+                </h1>
 
-                <motion.p
-                    {...enter(0.1)}
-                    className="mx-auto max-w-[680px] text-[17px] leading-relaxed text-muted-foreground md:text-[19px]"
+                <p
+                    className="hero-enter mx-auto max-w-[680px] text-[17px] leading-relaxed text-muted-foreground md:text-[19px]"
+                    style={{ animationDelay: "100ms" }}
                 >
                     {t.rich("description", {
                         highlight: (chunks) => <b className="font-semibold text-foreground">{chunks}</b>,
                     })}
-                </motion.p>
+                </p>
 
-                <motion.div
-                    {...enter(0.15)}
-                    className="mx-auto mt-9 flex max-w-[640px] items-center gap-2 rounded-xl border border-border bg-card py-1.5 pr-1.5 pl-4 text-left shadow-card transition-colors duration-150 focus-within:border-primary/50"
+                <div
+                    className="hero-enter mx-auto mt-9 flex max-w-[640px] items-center gap-2 rounded-xl border border-border bg-card py-1.5 pr-1.5 pl-4 text-left shadow-card transition-colors duration-150 focus-within:border-primary/50"
+                    style={{ animationDelay: "150ms" }}
                 >
                     <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm text-foreground [scrollbar-width:none]">
                         <span className="mr-2.5 text-subtle-foreground select-none">$</span>
@@ -150,9 +141,12 @@ export function LandingHero() {
                     <span className="sr-only" aria-live="polite">
                         {copied ? t("copied") : ""}
                     </span>
-                </motion.div>
+                </div>
 
-                <motion.div {...enter(0.2)} className="mt-5 flex flex-wrap justify-center gap-3">
+                <div
+                    className="hero-enter mt-5 flex flex-wrap justify-center gap-3"
+                    style={{ animationDelay: "200ms" }}
+                >
                     <Link href="/docs/getting-started/installation" className={btnPrimary}>
                         {t("quickStart")}
                         <ArrowRight className={arrowShift} />
@@ -161,15 +155,18 @@ export function LandingHero() {
                         <Github />
                         {t("github")}
                     </a>
-                </motion.div>
+                </div>
 
-                <motion.p {...enter(0.24, 6)} className="mt-7 text-sm text-subtle-foreground">
+                <p
+                    className="hero-enter mt-7 text-sm text-subtle-foreground"
+                    style={{ animationDelay: "240ms" }}
+                >
                     {t("runtimes")}
-                </motion.p>
+                </p>
 
-                <motion.div {...enter(0.28, 12)}>
+                <div className="hero-enter" style={{ animationDelay: "280ms" }}>
                     <DashboardShot locale={locale} label={t("shotLabel")} />
-                </motion.div>
+                </div>
             </div>
         </header>
     );

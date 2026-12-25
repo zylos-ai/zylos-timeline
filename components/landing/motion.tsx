@@ -1,9 +1,21 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { useRef, useSyncExternalStore } from "react";
+import { motion, useInView, useReducedMotion } from "framer-motion";
 
 export const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
+const emptySubscribe = () => () => {};
+
+/**
+ * Returns false on SSR and initial hydration render, then true on the client.
+ * Keeps static HTML fully visible (opacity: 1) when JS is disabled or fails to load,
+ * while avoiding React hydration mismatches.
+ */
+export function useHydrated(): boolean {
+    return useSyncExternalStore(emptySubscribe, () => true, () => false);
+}
 
 export function Reveal({
     children,
@@ -16,15 +28,23 @@ export function Reveal({
     delay?: number;
     y?: number;
 }) {
+    const ref = useRef<HTMLDivElement>(null);
+    const hydrated = useHydrated();
     const reduced = useReducedMotion();
+    const inView = useInView(ref, { once: true, amount: 0.15 });
+    const shouldHide = hydrated && !reduced && !inView;
 
     return (
         <motion.div
+            ref={ref}
             className={className}
-            initial={reduced ? false : { opacity: 0, y }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.15 }}
-            transition={{ duration: reduced ? 0 : 0.36, delay: reduced ? 0 : delay, ease: EASE_OUT }}
+            initial={false}
+            animate={shouldHide ? { opacity: 0, y } : { opacity: 1, y: 0 }}
+            transition={{
+                duration: !hydrated || reduced || shouldHide ? 0 : 0.36,
+                delay: !hydrated || reduced || shouldHide ? 0 : delay,
+                ease: EASE_OUT,
+            }}
         >
             {children}
         </motion.div>
@@ -40,19 +60,23 @@ export function RevealGroup({
     className?: string;
     stagger?: number;
 }) {
+    const ref = useRef<HTMLDivElement>(null);
+    const hydrated = useHydrated();
     const reduced = useReducedMotion();
+    const inView = useInView(ref, { once: true, amount: 0.1 });
+    const shouldHide = hydrated && !reduced && !inView;
 
     return (
         <motion.div
+            ref={ref}
             className={className}
-            initial={reduced ? false : "hidden"}
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.1 }}
+            initial={false}
+            animate={shouldHide ? "hidden" : "visible"}
             variants={{
                 hidden: {},
                 visible: {
                     transition: {
-                        staggerChildren: reduced ? 0 : stagger,
+                        staggerChildren: !hydrated || reduced ? 0 : stagger,
                     },
                 },
             }}
@@ -69,17 +93,18 @@ export function RevealItem({
     children: ReactNode;
     className?: string;
 }) {
+    const hydrated = useHydrated();
     const reduced = useReducedMotion();
 
     return (
         <motion.div
             className={className}
             variants={{
-                hidden: reduced ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 },
+                hidden: !hydrated || reduced ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 },
                 visible: {
                     opacity: 1,
                     y: 0,
-                    transition: { duration: reduced ? 0 : 0.32, ease: EASE_OUT },
+                    transition: { duration: !hydrated || reduced ? 0 : 0.32, ease: EASE_OUT },
                 },
             }}
         >
