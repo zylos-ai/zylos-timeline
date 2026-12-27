@@ -19,12 +19,12 @@ This article synthesizes those primitives into a concrete state-machine contract
 Users interact with a running agent for three distinct reasons, and collapsing them into a single "cancel" path guarantees bad UX or broken state:
 
 1. **Soft steering (redirect at the next safe boundary):** The agent is on the right track broadly, but the user wants to add a constraint or narrow scope without discarding work already in progress. The runtime queues the message and injects it at the next step or turn boundary.
-2. **Graceful interruption (halt current step, preserve session):** The agent is heading down the wrong path (for example, running a slow test suite against the wrong directory). The runtime aborts the active model stream or tool execution, reconciles the transcript cleanly, and keeps the session open for immediate redirection.
-3. **Hard termination (immediate stop):** A runaway loop, misbehaving subprocess, or emergency stop requires tearing down execution immediately without waiting for cooperative cleanup.
+2. **Graceful interruption (halt current step, preserve session):** The agent is heading down the wrong path (for example, running a slow test suite against the wrong directory). The runtime aborts the active model stream or signals tool execution cooperatively (for example, `SIGTERM` with a bounded grace window before escalating to `SIGKILL`), reconciles the transcript cleanly, and keeps the session open for immediate redirection.
+3. **Hard termination (immediate stop):** A runaway loop, misbehaving subprocess, or emergency stop requires tearing down execution immediately (for example, immediate `SIGKILL` or Temporal `Terminate`) without waiting for cooperative cleanup, quarantining affected resources until teardown is confirmed.
 
 Modern agent APIs and durable execution engines explicitly distinguish these modes:
 
-- **OpenAI Responses API (`response.steer` vs. `cancel`).** Over WebSockets, the Responses API exposes [`response.steer`](https://developers.openai.com/api/docs/guides/steering) for mid-turn redirection. Sending `response.steer` returns `response.steer.accepted`, which means the input is *queued*—not yet acted upon. The server finishes the current output item and any hosted tool work already running, ends the original response with `response.incomplete` (`incomplete_details.reason: "steered"`), and automatically creates a continuation response incorporating the steering input. By contrast, cancelling an in-flight asynchronous job uses [`POST /v1/responses/{response_id}/cancel`](https://developers.openai.com/api/docs/guides/background) (idempotent for `background: true` responses; synchronous requests are cancelled by closing the connection).
+- **OpenAI Responses API (`response.steer` vs. `cancel`).** Available on the **GPT-6 model family** over a WebSocket connection to the Responses API (GPT-5.6 and earlier do not support steering), [`response.steer`](https://developers.openai.com/api/docs/guides/steering) enables mid-turn redirection when sent on the **same WebSocket connection** with the original response's ID as `previous_response_id`. Sending `response.steer` returns `response.steer.accepted`, which means the input is *queued*—not yet acted upon. The server finishes the current output item and any hosted tool work already running. If steering interrupts the original response, it ends with `response.incomplete` (`incomplete_details.reason: "steered"`); if the original response finishes normally first, it keeps its `completed` status. Only when no client tool result or approval is required does the server automatically create a continuation response incorporating the steering input. By contrast, cancelling an in-flight asynchronous job uses [`POST /v1/responses/{response_id}/cancel`](https://developers.openai.com/api/docs/guides/background) (idempotent for `background: true` responses; synchronous requests are cancelled by closing the connection).
 - **Claude Agent SDK (streaming input vs. `interrupt()`).** In [streaming input mode](https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode), the session stays open across multiple messages. Queued messages sent while Claude is busy are consumed once the active step yields. Calling `Query.interrupt()` (TypeScript) or `ClaudeSDKClient.interrupt()` (Python) halts the active response immediately, ends that response with an `error_during_execution` result, and preserves the underlying session context so the caller can redirect the agent on the next message—while messages queued before the interrupt that Claude had not yet read still arrive once the interrupted response finishes.
 - **Temporal (Cancel vs. Terminate).** Durable workflow engines draw the same boundary at the orchestration layer. In [Temporal](https://docs.temporal.io/develop/typescript/workflows/cancellation), **Cancel** delivers a cooperative cancellation request (analogous to `SIGTERM`) so workflow code can run cleanup or Saga compensation, whereas **Terminate** halts execution immediately without running any cleanup handlers.
 
@@ -41,15 +41,16 @@ LLM providers treat tool calls as a strict syntactic handshake in the conversati
 
 ### Provider contracts
 
-- **Anthropic Messages API:** When Claude responds with `stop_reason: "tool_use"`, the assistant message contains one or more `tool_use` blocks, each with a unique `id`. As documented in Anthropic's [Handle tool calls](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls) guide, the next request must preserve the assistant's `content` unchanged and follow it immediately with a `role: "user"` message containing one `tool_result` block (referencing the exact `tool_use_id`) for **every** `tool_use` block in that assistant turn—even if execution failed. Failures are reported on the `tool_result` block with `"is_error": true` and an instructive error string. Inserting a plain text user message before closing out all pending `tool_use` IDs triggers a 400 validation error.
-- **OpenAI Responses API:** Client tool invocations emit `function_call` output items identified by `call_id`, which must be answered with matching `function_call_output` items carrying the same `call_id`. Crucially, OpenAI's [Mid-turn steering](https://developers.openai.com/api/docs/guides/steering) protocol enforces this invariant even when a user steers mid-turn: if the original response finishes with a client `function_call`, the server does *not* auto-continue. Instead, it emits `response.steer.pending` with `reason: "waiting_for_required_input"` and a `required_input` array listing the expected `function_call_output` `call_id`s. Only when the client submits `response.create` with those tool outputs does the server implicitly prepend the queued steer and continue.
+- **Anthropic Messages API:** When Claude responds with `stop_reason: "tool_use"`, the assistant message contains one or more **client** `tool_use` blocks, each with a unique `id`. As documented in Anthropic's [Handle tool calls](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls) guide, manual `tool_result` pairing applies to these client tools: the next request must preserve the assistant's `content` unchanged and follow it immediately with a `role: "user"` message containing one `tool_result` block (referencing the exact `tool_use_id`) for **every** client `tool_use` block in that assistant turn—even if execution failed. Failures are reported on the `tool_result` block with `"is_error": true` and an instructive error string. Server-side tools (`server_tool_use`) are executed and paired by the provider rather than the client; in a **mixed batch** containing both a client `tool_use` and an unsettled `server_tool_use` (whose result block has not arrived yet), the next `user` message must contain **only** the `tool_result` blocks for the client tools (keeping the same `tools` array). Appending plain steering text directly into that `user` message—or inserting a plain text user message before closing out pending client `tool_use` IDs—can trigger a 400 validation error; steering text must wait until the mixed batch settles.
+- **OpenAI Responses API:** Client tool invocations emit `function_call` output items identified by `call_id`, which must be answered with matching `function_call_output` items carrying the same `call_id`. Crucially, OpenAI's [Mid-turn steering](https://developers.openai.com/api/docs/guides/steering) protocol enforces this invariant even when a user steers mid-turn: if the original response needs a client tool result or approval, the server does *not* auto-continue. After the original response completes, it emits `response.steer.pending` with `reason: "waiting_for_required_input"` and a `required_input` array listing the expected `function_call_output` `call_id`s or approvals—though clients do not need to wait for `response.steer.pending` before submitting outputs, and if a matching `response.create` has already arrived, the server can proceed without sending `response.steer.pending`. There are two distinct continuation modes to keep straight: when continuing via **`previous_response_id`** on the same WebSocket connection, the client sends `response.create` with `previous_response_id` and the required `function_call_output` items (without repeating the accepted steer, which the server implicitly prepends); when **reconstructing history client-side** (for example, after a disconnect or with stateless `store: false` replay), the client must explicitly include the prior `function_call` items alongside their matching `function_call_output` items and any unapplied steering messages.
 
 ### Two reconciliation strategies: Tombstones vs. atomic rollback
 
-When a user interrupts an agent while one or more tool calls are pending or executing, the runtime must leave the transcript valid before starting the next turn. Two strategies work reliably:
+When a user interrupts an agent while one or more client tool calls are pending or executing, the runtime must leave the transcript valid before starting the next turn. Two strategies work reliably:
 
-1. **Synthesized `tool_result` tombstones (default for in-flight tools).** Keep the assistant's `tool_use` turn in history and emit a `tool_result` block for every pending `tool_use_id` with `is_error: true` (Anthropic) or a structured error payload (OpenAI). If parallel tools were running, preserve the real outputs of any tools that already completed cleanly, and synthesize tombstones for the ones that were aborted or skipped:
+1. **Synthesized tool-output tombstones (default for in-flight client tools).** Keep the assistant's `tool_use` / `function_call` turn in history and emit a matching error output for every pending client call—a `tool_result` block with `is_error: true` on Anthropic, or a `function_call_output` item with the matching `call_id` and a structured error payload on OpenAI. If parallel tools were running, preserve the real outputs of any tools that already completed cleanly, and synthesize tombstones for the ones that were aborted or skipped:
    ```json
+   // Anthropic Messages API (client tool_use tombstone)
    {
      "type": "tool_result",
      "tool_use_id": "toolu_01A09q90qw90lq917835lq9",
@@ -57,16 +58,24 @@ When a user interrupts an agent while one or more tool calls are pending or exec
      "content": "INTERRUPTED_BY_USER: Execution was cancelled while in flight. Side-effect status is UNKNOWN; inspect external state before retrying."
    }
    ```
-   Follow this immediately with the user's steering message (either as an additional text block in the same `user` turn where supported, or as the next turn once the pairing is closed). Tombstones preserve auditability, keep completed sibling tool outputs in context, and explicitly warn the model about interrupted work.
-2. **Atomic turn rollback (strictly for pre-execution aborts).** If the interruption arrived *while streaming* the assistant response—before any tool was dispatched and before any partial assistant output was committed to the user—the runtime can discard the incomplete assistant turn entirely and treat the steering message as a fresh user turn. Rollback is unsafe once a tool has started executing or partial text has been rendered to the user as committed state, because erasing it creates amnesia about actions the user already saw or side effects that may have landed.
+   ```json
+   // OpenAI Responses API (function_call_output tombstone)
+   {
+     "type": "function_call_output",
+     "call_id": "call_project",
+     "output": "{\"status\":\"INTERRUPTED_BY_USER\",\"side_effect\":\"UNKNOWN\",\"message\":\"Execution was cancelled while in flight; inspect external state before retrying.\"}"
+   }
+   ```
+   Follow this with the user's steering message—either as an additional text block in the same `user` turn where the provider allows it (never in an Anthropic mixed batch with an unsettled `server_tool_use`), via `previous_response_id` implicit steer prepending on OpenAI WebSocket mode, or as the next turn once the pairing is closed. Tombstones preserve auditability, keep completed sibling tool outputs in context, and explicitly warn the model about interrupted work.
+2. **Atomic turn rollback (strictly for pre-execution, pre-commit aborts).** If the interruption arrived *while streaming* the assistant response—before any client tool was dispatched, before any partial assistant output was committed to the user, and before any provider-hosted tool work began—the runtime can discard the incomplete assistant turn entirely and treat the steering message as a fresh user turn. Rollback is unsafe once a tool has started executing, provider-hosted work has begun, or partial text has been rendered to the user as committed state, because erasing it creates amnesia about actions the user already saw or side effects that may have landed.
 
-| Interrupt point | Recommended strategy | Why |
-|---|---|---|
-| During model streaming, before any tool dispatch | Atomic turn rollback (or commit partial text without incomplete `tool_use` blocks) | No side effects occurred; avoids polluting context with truncated JSON arguments |
-| After `tool_use` emitted, before tool starts | Synthesized tombstone (`NOT_EXECUTED: skipped due to user interrupt`) | Preserves assistant reasoning while proving the tool never ran |
-| Mid-execution of read-only tool | Synthesized tombstone (`INTERRUPTED: cancelled before completion`) | Cleanly closes pairing; safe for the model to re-run if still needed |
-| Mid-execution of mutating tool | Synthesized tombstone (`INTERRUPTED: outcome UNKNOWN`) | Closes pairing while preventing blind duplicate retries |
-| Parallel batch (some finished, some running) | Real results for finished calls + tombstones for aborted calls | Retains already-paid work and satisfies all-or-nothing batch pairing |
+**Strategy by interrupt point:**
+
+- **During model streaming, before any tool dispatch:** *Recommended strategy:* Atomic turn rollback **only** if no partial text was committed to the user and no provider-hosted tool work started; otherwise commit the already-shown partial text cleanly while stripping any truncated `tool_use` / `function_call` blocks. *Why:* Avoids polluting context with broken JSON arguments without erasing output the user already saw or provider-hosted work that already began.
+- **After `tool_use` / `function_call` emitted, before tool starts:** *Recommended strategy:* Synthesized tombstone (`NOT_EXECUTED: skipped due to user interrupt`). *Why:* Preserves assistant reasoning while proving the tool never crossed the execution boundary.
+- **Mid-execution of read-only tool:** *Recommended strategy:* Synthesized tombstone (`INTERRUPTED: cancelled before completion`). *Why:* Cleanly closes provider pairing; safe for the model to re-run if still needed.
+- **Mid-execution of mutating tool:** *Recommended strategy:* Synthesized tombstone (`INTERRUPTED: outcome UNKNOWN`). *Why:* Closes provider pairing while preventing blind duplicate retries of potentially committed side effects.
+- **Parallel batch (some finished, some running):** *Recommended strategy:* Real results for finished client calls plus tombstones for aborted or skipped client calls (deferring steering text if an Anthropic `server_tool_use` is still unsettled). *Why:* Retains already-paid work and satisfies all-or-nothing batch pairing.
 
 ## 3. In-Flight Side-Effect Boundaries and OS Process-Group Teardown
 
@@ -77,7 +86,9 @@ Transcript repair solves the API schema problem, but it does not undo reality. O
 A production tool executor should classify every registered tool along its side-effect boundary rather than treating all tools identically during an interrupt:
 
 - **Tier 1 — Pure / read-only tools** (file reads, grep, web search, `SELECT` queries): Safe to abort immediately via `AbortSignal` or process kill and mark as cancelled.
-- **Tier 2 — Idempotent or compensatable tools** (upserts with idempotency keys, staging builds in disposable directories, Temporal Saga activities): Safe to abort and later retry or compensate, provided the runtime tracks the idempotency key.
+- **Tier 2 — Idempotent vs. compensatable tools** (distinguish the two):
+  - *Downstream-idempotent tools* (for example, upserts or APIs that enforce a caller-supplied idempotency key on the server, or builds isolated in disposable staging directories): Safe to abort and later retry with the same key **only** when the downstream resource actually deduplicates on that key—merely recording a key locally in the agent runtime does not prove a retry is safe.
+  - *Compensatable tools* (for example, Temporal Saga activities that pair a mutation with an explicit undo action): Having a compensation handler does **not** make blind retries safe; after an interrupt, the runtime must reconcile whether the original action committed and either run compensation or wait for cleanup before retrying, because a compensating action can otherwise overlap with an activity that is still running.
 - **Tier 3 — Non-idempotent mutating tools** (sending emails/messages, `POST`ing orders, `git push`, running arbitrary shell commands): Once dispatched past the network or OS boundary, cancellation can only *request* termination—it cannot prove the mutation did not commit.
 
 Temporal's [`ActivityCancellationType`](https://docs.temporal.io/develop/typescript/workflows/cancellation) formalizes this exact trade-off for long-running work:
@@ -94,32 +105,37 @@ In coding and operations agents, the most common leak during interruption is a s
 
 On POSIX systems, the standard defense documented in [Node.js `child_process`](https://nodejs.org/api/child_process.html) is **process-group isolation**:
 
-1. **Spawn each tool in its own process group.** Pass `{ detached: true }` to `child_process.spawn` (calling `setsid`/`setpgid` under the hood) so the child becomes the leader of a new process group whose PGID equals `child.pid`. (In Python, use `start_new_session=True`.)
-2. **Wire `AbortSignal` to group escalation, not single-PID kill.** Passing `signal` directly to `spawn` only signals the direct child PID. Instead, listen on the `AbortSignal` and signal the **negative PID** (`-child.pid`) to address the entire process group:
+1. **Spawn each tool in its own process group.** Pass `{ detached: true }` to `child_process.spawn` (calling `setsid`/`setpgid` under the hood) so the child becomes the leader of a new process group whose PGID equals `child.pid`. (In Python, use `start_new_session=True`.) Note the scope limit: a process group only covers members that remain in that PGID. A descendant that calls `setsid()` or `setpgid()` to start its own session or group escapes `-pgid` signaling; guaranteeing containment for arbitrary untrusted subprocess trees requires OS-level isolation such as a dedicated cgroup (`cgroup.kill`) or PID/mount namespace.
+2. **Wire `AbortSignal` to group escalation and verify group exit—never assume `SIGKILL` succeeded.** Passing `signal` directly to `spawn` only signals the direct child PID. Instead, listen on the `AbortSignal`, signal the **negative PID** (`-pgid`) to address the entire process group, and wait until the **actual group members** are confirmed gone (reaping the direct child so a zombie leader does not mask exit, and checking `process.kill(-pgid, 0)` returns `ESRCH` rather than watching only the leader PID, because grandchildren that inherited the PGID may still be writing after the leader exits). Check the result of the post-`SIGKILL` wait explicitly and return `"timed_out"` if teardown cannot be confirmed:
    ```typescript
    async function terminateProcessGroup(
-     pid: number,
-     graceMs = 3000
-   ): Promise<"exited" | "killed"> {
+     pgid: number,
+     waitForGroupGone: (pgid: number, timeoutMs: number) => Promise<boolean>,
+     graceMs = 3000,
+     killWaitMs = 1000
+   ): Promise<"exited" | "killed" | "timed_out"> {
      const signalGroup = (sig: NodeJS.Signals) => {
        try {
-         process.kill(-pid, sig);
+         process.kill(-pgid, sig);
        } catch (err: any) {
          if (err?.code !== "ESRCH") throw err; // ESRCH: group already gone
        }
      };
 
      signalGroup("SIGTERM");
-     const exitedCleanly = await waitForExitOrTimeout(pid, graceMs);
-     if (exitedCleanly) return "exited";
+     if (await waitForGroupGone(pgid, graceMs)) return "exited";
 
      signalGroup("SIGKILL");
-     await waitForExitOrTimeout(pid, 1000);
-     return "killed";
+     if (await waitForGroupGone(pgid, killWaitMs)) return "killed";
+
+     // Process group still alive (e.g., uninterruptible D-state I/O) or unconfirmed.
+     // Caller must NOT release the workspace lock for the next turn.
+     return "timed_out";
    }
    ```
+   When `terminateProcessGroup()` returns `"timed_out"` (unknown teardown state), the runtime must **quarantine the resource**: block further mutating turns against the same workspace/database until a background reaper confirms exit, or route the next turn into a fresh isolated workspace.
 3. **Handle `ESRCH` and close stdio descriptors.** Always ignore `ESRCH` (the group may have exited naturally right before the signal arrived), and destroy/unpipe `stdout`/`stderr` streams after teardown so a detached grandchild holding an inherited pipe FD cannot keep the parent's `close` event hanging indefinitely.
-4. **Record partial output and unknown outcome.** Capture the last N kilobytes of `stdout`/`stderr` emitted before `SIGTERM` and include them in the interrupted `tool_result` tombstone so the agent sees *where* the command stopped.
+4. **Record bounded, sanitized partial output as untrusted tool data.** Capturing the trailing bytes of `stdout`/`stderr` emitted before `SIGTERM` can help the model see *where* a command stopped, but per Anthropic's [tool output boundary](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls), command output remains **untrusted tool data**: cap its length, redact secrets/credentials before attaching it, keep it strictly inside the `tool_result` / `function_call_output` payload (never promote it into system prompts or plain user text), and never allow it to carry user control instructions.
 
 ## 4. Ordering, Coalescing, and Generation/Sequence Fencing
 
@@ -140,68 +156,88 @@ Suppose Turn 4 is executing a slow HTTP tool call. At `t = 10.000s`, the user in
 
 Wall-clock timestamps (`event.timestamp < interruptTime`) are a brittle guard against this race: clock adjustments (NTP), event-loop stalls, GC pauses, and sub-millisecond ties can make a stale callback carry a timestamp newer than the interrupt.
 
-The distributed-systems solution—popularized by Martin Kleppmann's analysis of [fencing tokens](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html)—translates directly to single-process and distributed agent runtimes:
+The distributed-systems solution—popularized by Martin Kleppmann's analysis of [fencing tokens](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html)—translates directly to single-process and distributed agent runtimes, with two essential caveats:
 
 - Maintain a **monotonically increasing `generationId`** (an integer incremented atomically on every new turn and every interrupt transition) plus an optional per-generation `seq` counter for ordered stream frames.
-- Stamp every outbound provider request, `AbortController`, tool invocation, timer, and queued UI update with the `generationId` under which it was created.
-- At every state-mutation boundary (appending a token delta, recording a tool result, emitting a UI event, advancing the loop), enforce the fencing check:
+- Stamp every outbound provider request, `AbortController`, tool invocation (`operationId`), timer, and queued UI update with the `generationId` under which it was created.
+- **Make the dispatch boundary atomic.** Check `generationId` and transition a pending tool record from `NOT_EXECUTED` to `DISPATCHED_UNKNOWN` atomically *before* spawning a subprocess or sending a network request. Once a tool crosses that boundary, an interrupt can fence its callback out of the new turn, but it cannot undo an external write that already left the process.
+- **Separate active-turn mutation from post-interrupt cleanup and audit reconciliation.** Unconditionally discarding stale callbacks loses late OS exit confirmations (needed to lift a workspace quarantine after a teardown timeout) and late external commit receipts (needed for audit logs or Saga reconciliation). Instead, fence stale callbacks out of **active turn state**, while routing late completions and teardown notices to an archive keyed by the old `operationId`:
   ```typescript
   if (event.generationId !== session.currentGenerationId) {
-    logger.debug("Dropped stale event", {
-      eventGen: event.generationId,
-      currentGen: session.currentGenerationId,
-      kind: event.kind,
-    });
+    // Never mutate the active turn's transcript, tool loop, or UI stream.
+    // Still archive late exit confirmations or external receipts by operationId.
+    if (event.kind === "process_exited" || event.kind === "external_receipt") {
+      auditReconciler.recordLateOutcome(event.operationId, event);
+    }
     return;
   }
   ```
+- **Validate the fencing token at the actual commit target.** An in-memory `if` check only protects single-process synchronous state. As Kleppmann's storage-service fencing model demonstrates, whenever persistence is asynchronous or multiple worker instances can write to shared state, the **storage or commit endpoint itself** must reject writes carrying a `generationId` lower than the highest accepted token.
 
-Because `generationId` is strictly monotonic and checked at the exact point of state commitment, a delayed callback from generation `N` can *never* overwrite state belonging to generation `N + 1`—regardless of network jitter, GC pauses, or clock skew.
+Because `generationId` is strictly monotonic and checked at the exact point of state commitment, a delayed callback from generation `N` can *never* overwrite state belonging to generation `N + 1`—while late teardown confirmations and external receipts are still preserved for cleanup and reconciliation.
 
 ### Reconciling ephemeral connection state
 
-When using stateful provider transports like OpenAI's WebSocket steering, remember that queued steers are **connection-scoped**. As OpenAI's [Mid-turn steering](https://developers.openai.com/api/docs/guides/steering) documentation explicitly notes, *"Queued steering input exists only on the current connection; it isn't stored with the original response."* Clients must track every submitted steer by its `steer.id` (and local `generationId`), watch for `response.steer.failed`, and—after any WebSocket disconnect—reconcile local steer records against persisted response history before deciding whether to replay them.
+When using stateful provider transports like OpenAI's WebSocket steering, remember that queued steers are **connection-scoped**. As OpenAI's [Mid-turn steering](https://developers.openai.com/api/docs/guides/steering) documentation explicitly notes, *"Queued steering input exists only on the current connection; it isn’t stored with the original response."* Clients must track every submitted steer by its `steer.id` (and local `generationId`), watch for `response.steer.failed`, and—after any WebSocket disconnect—reconcile local steer records against persisted response history before deciding whether to replay them.
 
 ## 5. Reference Architecture: A Production Interruption & Steering State Machine
 
-Bringing these invariants together yields a five-state runtime contract that handles soft steering, graceful interruption, and hard abort without race conditions:
+Bringing these invariants together yields a five-state runtime contract that handles soft steering, graceful interruption, and hard termination without race conditions:
 
 ```text
                        user message
            ┌─────────────────────────────────┐
            ▼                                 │
       ┌─────────┐    dispatch turn      ┌──────────────────┐
-      │  IDLE   │ ────────────────────► │ STREAMING_MODEL  │
-      └─────────┘                       └──────────────────┘
-           ▲                               │            │
-           │ done (no tools,               │ tool_use   │ hard interrupt /
-           │ queue empty)                  ▼            │ fatal error
-           │                       ┌────────────────┐   │
-           │                       │ EXECUTING_TOOLS│   │
-           │                       └────────────────┘   │
-           │                         │            │     │
-           │          tools finished │            │ hard interrupt
-           │          (drain steer   │            ▼     ▼
-           │           queue if any) │    ┌────────────────────┐
-           │                         │    │ DRAINING_INTERRUPT │
-           │                         │    │ (abort + PGID kill)│
-           │                         │    └────────────────────┘
-           │                         │              │
-           │                         │              ▼
-           │                         │    ┌────────────────────┐
-           │                         └──► │    RECONCILING     │
-           │                              │ (pair tool_results,│
-           └──────────────────────────────┤  coalesce steers,  │
-             next turn if steers queued   │  persist history)  │
-             (loops to STREAMING_MODEL)   └────────────────────┘
+      │  IDLE   │ ────────────────────► │ STREAMING_MODEL  │◄───────────────┐
+      └─────────┘                       └──────────────────┘                │
+           ▲                               │     │        │                 │
+           │ done (no tools,               │     │        │ done (no tools, │
+           │ steer queue empty)            │     │        │ steers queued)  │
+           │                               │     │        └──────┐          │
+           │                      tool_use │     │ graceful      │          │
+           │                               ▼     │ interrupt /   │          │
+           │                       ┌────────────────┐ hard term  │          │
+           │                       │ EXECUTING_TOOLS│     │      │          │
+           │                       └────────────────┘     │      │          │
+           │                         │            │       │      │          │
+           │          tools finished │            │       ▼      │          │
+           │          (continue loop │   graceful/│ ┌────────────────────┐  │
+           │           + drain steer │   hard stop│ │ DRAINING_INTERRUPT │  │
+           │           queue if any) │            └►│ (abort + PGID/     │  │
+           │                         │              │  quarantine check) │  │
+           │                         │              └────────────────────┘  │
+           │                         │                        │             │
+           │                         │                        ▼             │
+           │                         │              ┌────────────────────┐  │
+           │                         └─────────────►│    RECONCILING     │◄─┘
+           │                                        │ (pair tool_results,│
+           └────────────────────────────────────────┤  coalesce steers,  │
+             interrupted with no steers queued      │  persist w/ fence) │
+             (or workspace quarantined)             └─────────┬──────────┘
+                                                              │
+                     tool results submitted (even w/o steer)  │
+                     OR queued steers drained                 │
+                     (unless workspace quarantined) ──────────┘
 ```
+
+**State transitions (mobile-friendly summary):**
+
+- **`IDLE` → `STREAMING_MODEL`:** A new user message dispatches a turn and atomically increments `currentGenerationId`.
+- **`STREAMING_MODEL` → `IDLE`:** Model finishes normally with no tool calls and an empty steering queue.
+- **`STREAMING_MODEL` → `RECONCILING`:** Model finishes normally with no tool calls, but one or more soft steers are queued; `RECONCILING` coalesces the steers and loops back to `STREAMING_MODEL`.
+- **`STREAMING_MODEL` → `EXECUTING_TOOLS`:** Model emits client `tool_use` / `function_call` blocks; each tool transitions atomically from `NOT_EXECUTED` to `DISPATCHED_UNKNOWN` before execution.
+- **`STREAMING_MODEL` / `EXECUTING_TOOLS` → `DRAINING_INTERRUPT`:** Graceful interruption (cooperative `SIGTERM` → grace window → `SIGKILL` escalation) or hard termination (immediate `SIGKILL`, no cooperative wait) aborts the stream and tears down active writers.
+- **`EXECUTING_TOOLS` → `RECONCILING`:** Tools finish normally; `RECONCILING` persists tool results (and drains any queued soft steers) and loops back to `STREAMING_MODEL` **even when no steer is queued** to continue the normal tool loop.
+- **`DRAINING_INTERRUPT` → `RECONCILING`:** Teardown either confirms group exit (`exited` / `killed`) or times out (`timed_out`, quarantining the workspace).
+- **`RECONCILING` → `STREAMING_MODEL` or `IDLE`:** After verifying provider pairing invariants and persisting with the fencing token, the runtime loops to `STREAMING_MODEL` if normal tool results are ready or queued steers remain (and the workspace is not quarantined); otherwise it returns to `IDLE` (or holds mutating turns until quarantine clears).
 
 ### Core invariants of the state machine
 
-1. **Single-writer generation transitions.** Every transition into `DRAINING_INTERRUPT` or a new `STREAMING_MODEL` turn atomically increments `currentGenerationId` and aborts the previous generation's `AbortController`. All async callbacks from earlier generations are fenced out before touching session state.
-2. **Soft steer does not enter `DRAINING_INTERRUPT`.** A soft steering message arriving in `STREAMING_MODEL` or `EXECUTING_TOOLS` is appended to the steering queue (or forwarded via provider-native `response.steer` where supported). In `EXECUTING_TOOLS`, the runtime finishes the current atomic step, drains and coalesces the steering queue in `RECONCILING`, and injects the combined steering context into the next `STREAMING_MODEL` turn.
-3. **Hard interrupt always drains before reconciling.** Entering `DRAINING_INTERRUPT` aborts the provider stream, sends `SIGTERM` to every active subprocess group (`-pgid`), waits up to the configured grace window, and escalates to `SIGKILL` for survivors. The runtime **never** starts the next `STREAMING_MODEL` turn until `DRAINING_INTERRUPT` finishes reaping (or timing out) active workspace writers.
-4. **Reconciliation enforces schema validity before persistence.** `RECONCILING` inspects the uncommitted turn: if tool calls were emitted, it pairs every `tool_use_id` / `call_id` with either its real result (if completed cleanly before the fence) or a synthesized tombstone carrying explicit `NOT_EXECUTED` or `UNKNOWN` side-effect semantics. Only after the transcript passes the provider's pairing invariant is it persisted to durable storage.
+1. **Single-writer generation transitions with separate audit archival.** Every transition into `DRAINING_INTERRUPT` or a new `STREAMING_MODEL` turn atomically increments `currentGenerationId` and aborts the previous generation's `AbortController`. Stale callbacks are fenced out of active turn state and validated at the persistence/commit endpoint, while late exit confirmations and external receipts are still archived by `operationId` for cleanup and reconciliation.
+2. **Soft steer does not enter `DRAINING_INTERRUPT`.** A soft steering message arriving in `STREAMING_MODEL` or `EXECUTING_TOOLS` is appended to the steering queue (or forwarded via provider-native `response.steer` where supported). When the model finishes with no tools but steers are queued—or after `EXECUTING_TOOLS` finishes its current step—`RECONCILING` drains and coalesces the steering queue and injects the combined steering context into the next `STREAMING_MODEL` turn (respecting provider batch rules such as Anthropic's mixed server/client tool restriction).
+3. **Graceful interruption drains with escalation; hard termination stops immediately; both gate on confirmed exit.** In `DRAINING_INTERRUPT`, a **graceful interruption** aborts the provider stream, sends `SIGTERM` to each active subprocess group (`-pgid`), waits up to the configured grace window, and escalates to `SIGKILL` for survivors; a **hard termination** skips cooperative cleanup and issues `SIGKILL` immediately. In either mode, the runtime **never** starts a new mutating turn on the same resource unless exit of the writer group is confirmed—if `terminateProcessGroup()` returns `"timed_out"`, the workspace is quarantined (blocking further writes or routing to a fresh isolated workspace) until a late exit confirmation arrives.
+4. **Reconciliation enforces schema validity before persistence.** `RECONCILING` inspects the uncommitted turn: if client tool calls were emitted, it pairs every `tool_use_id` / `call_id` with either its real result (if completed cleanly before the fence) or a synthesized tombstone carrying explicit `NOT_EXECUTED` or `UNKNOWN` side-effect semantics (with any trailing output bounded, redacted, and kept strictly as untrusted tool data). Only after the transcript passes the provider's pairing invariant is it persisted to durable storage with the current `generationId` fencing token.
 5. **Re-validate external state after long pauses.** If a session pauses in `IDLE` or at a human-in-the-loop approval gate (as in LangGraph `interrupt()`), the runtime treats pre-pause observations as stale and prompts or forces the agent to re-read mutable external state before executing Tier 3 mutations.
 
 Long-running agents earn operator trust not by never making mistakes, but by responding to course corrections predictably. Treating interruption as a first-class state machine—with strict transcript pairing, honest unknown-outcome reporting, process-group teardown, and monotonic generation fencing—turns mid-run steering from a fragile UI button into a reliable control plane.
