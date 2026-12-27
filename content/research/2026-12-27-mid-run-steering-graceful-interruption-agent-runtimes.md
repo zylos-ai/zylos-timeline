@@ -49,8 +49,9 @@ LLM providers treat tool calls as a strict syntactic handshake in the conversati
 When a user interrupts an agent while one or more client tool calls are pending or executing, the runtime must leave the transcript valid before starting the next turn. Two strategies work reliably:
 
 1. **Synthesized tool-output tombstones (default for in-flight client tools).** Keep the assistant's `tool_use` / `function_call` turn in history and emit a matching error output for every pending client call—a `tool_result` block with `is_error: true` on Anthropic, or a `function_call_output` item with the matching `call_id` and a structured error payload on OpenAI. If parallel tools were running, preserve the real outputs of any tools that already completed cleanly, and synthesize tombstones for the ones that were aborted or skipped:
+
+   Anthropic Messages API (client `tool_use` tombstone):
    ```json
-   // Anthropic Messages API (client tool_use tombstone)
    {
      "type": "tool_result",
      "tool_use_id": "toolu_01A09q90qw90lq917835lq9",
@@ -58,8 +59,9 @@ When a user interrupts an agent while one or more client tool calls are pending 
      "content": "INTERRUPTED_BY_USER: Execution was cancelled while in flight. Side-effect status is UNKNOWN; inspect external state before retrying."
    }
    ```
+
+   OpenAI Responses API (`function_call_output` tombstone):
    ```json
-   // OpenAI Responses API (function_call_output tombstone)
    {
      "type": "function_call_output",
      "call_id": "call_project",
@@ -156,25 +158,29 @@ Suppose Turn 4 is executing a slow HTTP tool call. At `t = 10.000s`, the user in
 
 Wall-clock timestamps (`event.timestamp < interruptTime`) are a brittle guard against this race: clock adjustments (NTP), event-loop stalls, GC pauses, and sub-millisecond ties can make a stale callback carry a timestamp newer than the interrupt.
 
-The distributed-systems solution—popularized by Martin Kleppmann's analysis of [fencing tokens](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html)—translates directly to single-process and distributed agent runtimes, with two essential caveats:
+The distributed-systems solution—popularized by Martin Kleppmann's analysis of [fencing tokens](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html)—translates directly to single-process and distributed agent runtimes, with three essential caveats:
 
 - Maintain a **monotonically increasing `generationId`** (an integer incremented atomically on every new turn and every interrupt transition) plus an optional per-generation `seq` counter for ordered stream frames.
 - Stamp every outbound provider request, `AbortController`, tool invocation (`operationId`), timer, and queued UI update with the `generationId` under which it was created.
-- **Make the dispatch boundary atomic.** Check `generationId` and transition a pending tool record from `NOT_EXECUTED` to `DISPATCHED_UNKNOWN` atomically *before* spawning a subprocess or sending a network request. Once a tool crosses that boundary, an interrupt can fence its callback out of the new turn, but it cannot undo an external write that already left the process.
-- **Separate active-turn mutation from post-interrupt cleanup and audit reconciliation.** Unconditionally discarding stale callbacks loses late OS exit confirmations (needed to lift a workspace quarantine after a teardown timeout) and late external commit receipts (needed for audit logs or Saga reconciliation). Instead, fence stale callbacks out of **active turn state**, while routing late completions and teardown notices to an archive keyed by the old `operationId`:
+- **Close the dispatch-to-handle registration gap.** Recording `DISPATCHED_UNKNOWN` before spawning a subprocess does not by itself prevent a race: if a task records `DISPATCHED_UNKNOWN` and yields before `spawn()` runs, `DRAINING_INTERRUPT` can observe an empty writer table, finish draining, and leave the old task free to spawn a writer into the next turn's workspace. Close this window in one of two ways: (1) execute the `generationId`/abort check, `spawn()`, and writer-handle (`pgid` / isolation-unit) registration inside a single critical section serialized with interruption so no drain can complete mid-launch, or (2) record a revocable **dispatch reservation** before entering the launch path and require `DRAINING_INTERRUPT` to wait until every pending reservation resolves to either `NOT_EXECUTED` (aborted before launch), a killable writer handle (which is then torn down), or timeout quarantine. On external network paths, draw the same boundary between a revocable pre-send reservation and `DISPATCHED_UNKNOWN` once the request crosses the outbound send boundary.
+- **Separate active-turn mutation from post-interrupt cleanup and audit reconciliation.** Unconditionally discarding stale callbacks loses late teardown confirmations (needed to lift a workspace quarantine after a teardown timeout) and late external commit receipts (needed for audit logs or Saga reconciliation). Instead, fence stale callbacks out of **active turn state**, while routing late completions and teardown notices to an archive keyed by the old `operationId`. Crucially, lifting a workspace quarantine requires **whole process-group or isolation-unit exit confirmation** (`process_group_exited` / `isolation_unit_exited`), never a generic single-PID `process_exited` event (which can fire for a group leader while grandchildren are still writing):
   ```typescript
   if (event.generationId !== session.currentGenerationId) {
     // Never mutate the active turn's transcript, tool loop, or UI stream.
-    // Still archive late exit confirmations or external receipts by operationId.
-    if (event.kind === "process_exited" || event.kind === "external_receipt") {
+    // Still archive late group/unit teardown confirmations or external receipts by operationId.
+    if (
+      event.kind === "process_group_exited" ||
+      event.kind === "isolation_unit_exited" ||
+      event.kind === "external_receipt"
+    ) {
       auditReconciler.recordLateOutcome(event.operationId, event);
     }
     return;
   }
   ```
-- **Validate the fencing token at the actual commit target.** An in-memory `if` check only protects single-process synchronous state. As Kleppmann's storage-service fencing model demonstrates, whenever persistence is asynchronous or multiple worker instances can write to shared state, the **storage or commit endpoint itself** must reject writes carrying a `generationId` lower than the highest accepted token.
+- **Advance the fence durably before declaring an interrupt effective.** Kleppmann's highest-seen-token rule (`writeGen < highestAccepted`) alone has a pre-arrival window: if storage has accepted generation 4, the runtime bumps `currentGenerationId` to 5 only in memory, and an already-queued generation-4 write reaches storage *before* any generation-5 request arrives, `4 < 4` is false and the stale write still commits. To close this window for asynchronous persistence or multi-instance writers, **atomically advance the authoritative `current_generation` in storage (or have the target resource acknowledge the new fence) before declaring the interrupt active**, and have every active-state write verify `writeGen === current_generation` inside the same transaction. If persisting the new generation fails, fail closed: keep the session paused and do not treat an in-memory increment as an effective interrupt fence.
 
-Because `generationId` is strictly monotonic and checked at the exact point of state commitment, a delayed callback from generation `N` can *never* overwrite state belonging to generation `N + 1`—while late teardown confirmations and external receipts are still preserved for cleanup and reconciliation.
+Because `generationId` is strictly monotonic, durably advanced at the authoritative store before the interrupt takes effect, and enforced at commit time, a delayed callback or in-flight write from generation `N` can *never* overwrite state belonging to generation `N + 1`—while late group/unit teardown confirmations and external receipts are still preserved for cleanup and reconciliation.
 
 ### Reconciling ephemeral connection state
 
@@ -223,20 +229,20 @@ Bringing these invariants together yields a five-state runtime contract that han
 
 **State transitions (mobile-friendly summary):**
 
-- **`IDLE` → `STREAMING_MODEL`:** A new user message dispatches a turn and atomically increments `currentGenerationId`.
+- **`IDLE` → `STREAMING_MODEL`:** A new user message dispatches a turn after durably advancing `currentGenerationId`.
 - **`STREAMING_MODEL` → `IDLE`:** Model finishes normally with no tool calls and an empty steering queue.
 - **`STREAMING_MODEL` → `RECONCILING`:** Model finishes normally with no tool calls, but one or more soft steers are queued; `RECONCILING` coalesces the steers and loops back to `STREAMING_MODEL`.
-- **`STREAMING_MODEL` → `EXECUTING_TOOLS`:** Model emits client `tool_use` / `function_call` blocks; each tool transitions atomically from `NOT_EXECUTED` to `DISPATCHED_UNKNOWN` before execution.
-- **`STREAMING_MODEL` / `EXECUTING_TOOLS` → `DRAINING_INTERRUPT`:** Graceful interruption (cooperative `SIGTERM` → grace window → `SIGKILL` escalation) or hard termination (immediate `SIGKILL`, no cooperative wait) aborts the stream and tears down active writers.
+- **`STREAMING_MODEL` → `EXECUTING_TOOLS`:** Model emits client `tool_use` / `function_call` blocks; each tool enters a revocable dispatch reservation serialized with interruption, transitioning to `DISPATCHED_UNKNOWN` with a registered writer handle (or outbound send boundary) only if the generation is still active.
+- **`STREAMING_MODEL` / `EXECUTING_TOOLS` → `DRAINING_INTERRUPT`:** Graceful interruption (cooperative `SIGTERM` → grace window → `SIGKILL` escalation) or hard termination (immediate `SIGKILL`, no cooperative wait) first durably advances `currentGenerationId` in authoritative storage (halting/pausing if persistence fails), aborts the stream, drains all pending dispatch reservations, and tears down every registered writer handle.
 - **`EXECUTING_TOOLS` → `RECONCILING`:** Tools finish normally; `RECONCILING` persists tool results (and drains any queued soft steers) and loops back to `STREAMING_MODEL` **even when no steer is queued** to continue the normal tool loop.
-- **`DRAINING_INTERRUPT` → `RECONCILING`:** Teardown either confirms group exit (`exited` / `killed`) or times out (`timed_out`, quarantining the workspace).
-- **`RECONCILING` → `STREAMING_MODEL` or `IDLE`:** After verifying provider pairing invariants and persisting with the fencing token, the runtime loops to `STREAMING_MODEL` if normal tool results are ready or queued steers remain (and the workspace is not quarantined); otherwise it returns to `IDLE` (or holds mutating turns until quarantine clears).
+- **`DRAINING_INTERRUPT` → `RECONCILING`:** Teardown either confirms whole-group/unit exit (`exited` / `killed`) or times out (`timed_out`, quarantining the workspace until a late `process_group_exited` / `isolation_unit_exited` confirmation arrives).
+- **`RECONCILING` → `STREAMING_MODEL` or `IDLE`:** After verifying provider pairing invariants and persisting under the active `current_generation` transaction check, the runtime loops to `STREAMING_MODEL` if normal tool results are ready or queued steers remain (and the workspace is not quarantined); otherwise it returns to `IDLE` (or holds mutating turns until quarantine clears).
 
 ### Core invariants of the state machine
 
-1. **Single-writer generation transitions with separate audit archival.** Every transition into `DRAINING_INTERRUPT` or a new `STREAMING_MODEL` turn atomically increments `currentGenerationId` and aborts the previous generation's `AbortController`. Stale callbacks are fenced out of active turn state and validated at the persistence/commit endpoint, while late exit confirmations and external receipts are still archived by `operationId` for cleanup and reconciliation.
+1. **Durably fenced generation transitions with separate audit archival.** Every transition into `DRAINING_INTERRUPT` or a new `STREAMING_MODEL` turn atomically advances `current_generation` in the authoritative store (failing closed and pausing the session if persistence fails) before declaring the interrupt active and aborting the previous generation's `AbortController`. Every active-state write checks `writeGen === current_generation` inside the same storage transaction so an in-flight stale write arriving ahead of the next turn cannot slip through, while late `process_group_exited` / `isolation_unit_exited` confirmations and `external_receipt` records are still archived by `operationId` for cleanup and reconciliation.
 2. **Soft steer does not enter `DRAINING_INTERRUPT`.** A soft steering message arriving in `STREAMING_MODEL` or `EXECUTING_TOOLS` is appended to the steering queue (or forwarded via provider-native `response.steer` where supported). When the model finishes with no tools but steers are queued—or after `EXECUTING_TOOLS` finishes its current step—`RECONCILING` drains and coalesces the steering queue and injects the combined steering context into the next `STREAMING_MODEL` turn (respecting provider batch rules such as Anthropic's mixed server/client tool restriction).
-3. **Graceful interruption drains with escalation; hard termination stops immediately; both gate on confirmed exit.** In `DRAINING_INTERRUPT`, a **graceful interruption** aborts the provider stream, sends `SIGTERM` to each active subprocess group (`-pgid`), waits up to the configured grace window, and escalates to `SIGKILL` for survivors; a **hard termination** skips cooperative cleanup and issues `SIGKILL` immediately. In either mode, the runtime **never** starts a new mutating turn on the same resource unless exit of the writer group is confirmed—if `terminateProcessGroup()` returns `"timed_out"`, the workspace is quarantined (blocking further writes or routing to a fresh isolated workspace) until a late exit confirmation arrives.
+3. **Graceful interruption drains with escalation; hard termination stops immediately; both serialize with launch and gate on confirmed group/unit exit.** In `DRAINING_INTERRUPT`, the runtime first drains every pending dispatch reservation (serialized with `spawn()` and handle registration so no reserved task can launch a late writer after drain completes). For every active writer handle, a **graceful interruption** aborts the provider stream, sends `SIGTERM` to each subprocess group (`-pgid`), waits up to the configured grace window, and escalates to `SIGKILL` for survivors; a **hard termination** skips cooperative cleanup and issues `SIGKILL` immediately. In either mode, the runtime **never** starts a new mutating turn on the same resource unless whole-group (or isolation-unit) exit is confirmed—if `terminateProcessGroup()` returns `"timed_out"`, the workspace is quarantined (blocking further writes or routing to a fresh isolated workspace) until a late `process_group_exited` / `isolation_unit_exited` confirmation arrives.
 4. **Reconciliation enforces schema validity before persistence.** `RECONCILING` inspects the uncommitted turn: if client tool calls were emitted, it pairs every `tool_use_id` / `call_id` with either its real result (if completed cleanly before the fence) or a synthesized tombstone carrying explicit `NOT_EXECUTED` or `UNKNOWN` side-effect semantics (with any trailing output bounded, redacted, and kept strictly as untrusted tool data). Only after the transcript passes the provider's pairing invariant is it persisted to durable storage with the current `generationId` fencing token.
 5. **Re-validate external state after long pauses.** If a session pauses in `IDLE` or at a human-in-the-loop approval gate (as in LangGraph `interrupt()`), the runtime treats pre-pause observations as stale and prompts or forces the agent to re-read mutable external state before executing Tier 3 mutations.
 
