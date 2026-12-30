@@ -29,6 +29,7 @@
     "docs": "文档",
     "research": "研究",
     "channels": "渠道",
+    "apps": "应用",
     "getStarted": "开始使用",
     "menu": "菜单"
   },
@@ -312,5 +313,15 @@
       }
     },
     "updates": "Zylos Desk 会自动检查新版本，安装前会先问你。"
+  },
+  "Apps": {
+    "metaTitle": "应用 | Zylos",
+    "title": "应用",
+    "description": "装在你自己设备上、配合 Zylos 使用的应用。",
+    "desk": {
+      "meta": "Mac · Apple 芯片，macOS 14 或更高",
+      "body": "能看到你的屏幕，帮你操作 Mac 上的各种应用。可以连接你的 Zylos，也可以单独使用。",
+      "link": "获取 Zylos Desk"
+    }
   }
 }

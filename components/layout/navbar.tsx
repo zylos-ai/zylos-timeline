@@ -31,6 +31,7 @@ export function Navbar({ showLocaleSwitcher = true }: { showLocaleSwitcher?: boo
         { name: t("docs"), href: "/docs" },
         { name: t("research"), href: "/research" },
         { name: t("channels"), href: "/docs/channels" },
+        { name: t("apps"), href: "/apps" },
     ] as const;
 
     // Strip the locale prefix before comparing with nav links.

@@ -6,7 +6,7 @@ import { arrowShift, card, h2, kicker, section, sub, wrap } from "./styles";
 import { RevealGroup, RevealItem } from "./motion";
 
 // Where Zylos runs and where you reach it. The App links to the Android beta sign-up form until it is public on Google Play.
-const androidBetaFormUrl = "https://docs.google.com/forms/d/e/1FAIpQLScviD9bCc7TuSfeyhRBVVfAx4hu2Nx9Yfj-xGeOw0x2_rKxVQ/viewform";
+export const androidBetaFormUrl = "https://docs.google.com/forms/d/e/1FAIpQLScviD9bCc7TuSfeyhRBVVfAx4hu2Nx9Yfj-xGeOw0x2_rKxVQ/viewform";
 
 type PlatformLink = {
     href: string;

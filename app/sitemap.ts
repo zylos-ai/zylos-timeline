@@ -51,6 +51,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
             priority: 0.5,
         },
         {
+            path: '/apps',
+            lastModified: new Date(deskRelease.date),
+            changeFrequency: 'monthly' as const,
+            priority: 0.8,
+        },
+        {
             path: '/desk',
             lastModified: new Date(deskRelease.date),
             changeFrequency: 'weekly' as const,
