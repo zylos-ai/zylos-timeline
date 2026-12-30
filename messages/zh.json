@@ -289,5 +289,28 @@
   "LocaleSwitcher": {
     "en": "EN",
     "zh": "中"
+  },
+  "DeskDownload": {
+    "metaTitle": "Zylos Desk Mac 版 | Zylos",
+    "title": "Zylos Desk",
+    "description": "一个能看到你的屏幕、帮你操作各种应用的 Mac 应用。可以连接你的 Zylos，也可以单独使用。",
+    "download": "下载",
+    "release": "版本 {version} · {size} · Apple 芯片，macOS 14 或更高",
+    "installHeading": "安装",
+    "steps": {
+      "open": {
+        "title": "打开 Zylos Desk",
+        "body": "解压下载的文件，打开 Zylos Desk。它会提出把自己移到「应用程序」。"
+      },
+      "connect": {
+        "title": "选择怎么用",
+        "body": "连接你的 Zylos：让它连接这台 Mac，再打开它发来的链接。也可以填写模型地址和 Key，单独使用。"
+      },
+      "allow": {
+        "title": "打开两项权限",
+        "body": "引导窗口会带你到「系统设置」，打开辅助功能和屏幕录制。"
+      }
+    },
+    "updates": "Zylos Desk 会自动检查新版本，安装前会先问你。"
   }
 }
