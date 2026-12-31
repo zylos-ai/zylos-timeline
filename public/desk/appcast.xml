@@ -3,14 +3,14 @@
   <channel>
     <title>Zylos Desk</title>
     <item>
-      <title>0.5.7</title>
-      <pubDate>Thu, 31 Dec 2026 16:21:46 GMT</pubDate>
-      <sparkle:version>507</sparkle:version>
-      <sparkle:shortVersionString>0.5.7</sparkle:shortVersionString>
+      <title>0.5.8</title>
+      <pubDate>Thu, 31 Dec 2026 19:56:28 GMT</pubDate>
+      <sparkle:version>508</sparkle:version>
+      <sparkle:shortVersionString>0.5.8</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <description xml:lang="en"><![CDATA[<ul><li>Fixed web addresses typed into Chrome's address bar in background mode: pressing Return now opens the page.</li><li>The app now includes the license texts of the open-source projects it uses.</li></ul>]]></description>
-      <description xml:lang="zh-Hans"><![CDATA[<ul><li>修复后台模式下在 Chrome 地址栏输入网址后，按回车打不开网页的问题。</li><li>应用内附上了所用开源项目的许可证。</li></ul>]]></description>
-      <enclosure url="https://github.com/zz-howard/zylos-desk/releases/download/v0.5.7/ZylosDesk-0.5.7-macos-arm64.zip" type="application/octet-stream" sparkle:edSignature="qJuTB9BsKe4fdl2z+GyndeMzArFfUEsSFuS984I0MgJq1BLR6N7It6Tir1WWtDHJxytDRVXPQQmVgSHTN1kBDQ==" length="4711692"/>
+      <description xml:lang="en"><![CDATA[<ul><li>An old answer covered by the caption no longer appears as the reply to your next Live request.</li><li>Other sound on the Mac is turned down less while Live is on.</li></ul>]]></description>
+      <description xml:lang="zh-Hans"><![CDATA[<ul><li>修复 Live 中被字幕挡住的旧回答，会当成下一句话的回复显示出来的问题。</li><li>开着 Live 时，电脑上其他声音被调低的幅度变小了。</li></ul>]]></description>
+      <enclosure url="https://github.com/zz-howard/zylos-desk/releases/download/v0.5.8/ZylosDesk-0.5.8-macos-arm64.zip" type="application/octet-stream" sparkle:edSignature="tXgtdP/uOhUIMQX8+AORSka84j+B9mLZ7hOHU1qbHspA1LrnrZRISSKa6pZpsvDPK9fgxpixYoIiWQ6aS8xfCg==" length="4712598"/>
     </item>
   </channel>
 </rss>
