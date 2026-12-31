@@ -2,5 +2,15 @@
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>Zylos Desk</title>
+    <item>
+      <title>0.5.7</title>
+      <pubDate>Thu, 31 Dec 2026 16:21:46 GMT</pubDate>
+      <sparkle:version>507</sparkle:version>
+      <sparkle:shortVersionString>0.5.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description xml:lang="en"><![CDATA[<ul><li>Fixed web addresses typed into Chrome's address bar in background mode: pressing Return now opens the page.</li><li>The app now includes the license texts of the open-source projects it uses.</li></ul>]]></description>
+      <description xml:lang="zh-Hans"><![CDATA[<ul><li>修复后台模式下在 Chrome 地址栏输入网址后，按回车打不开网页的问题。</li><li>应用内附上了所用开源项目的许可证。</li></ul>]]></description>
+      <enclosure url="https://github.com/zz-howard/zylos-desk/releases/download/v0.5.7/ZylosDesk-0.5.7-macos-arm64.zip" type="application/octet-stream" sparkle:edSignature="qJuTB9BsKe4fdl2z+GyndeMzArFfUEsSFuS984I0MgJq1BLR6N7It6Tir1WWtDHJxytDRVXPQQmVgSHTN1kBDQ==" length="4711692"/>
+    </item>
   </channel>
 </rss>
