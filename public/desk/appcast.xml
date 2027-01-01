@@ -3,14 +3,14 @@
   <channel>
     <title>Zylos Desk</title>
     <item>
-      <title>0.5.8</title>
-      <pubDate>Thu, 31 Dec 2026 19:56:28 GMT</pubDate>
-      <sparkle:version>508</sparkle:version>
-      <sparkle:shortVersionString>0.5.8</sparkle:shortVersionString>
+      <title>0.5.9</title>
+      <pubDate>Fri, 01 Jan 2027 17:56:00 GMT</pubDate>
+      <sparkle:version>510</sparkle:version>
+      <sparkle:shortVersionString>0.5.9</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <description xml:lang="en"><![CDATA[<ul><li>An old answer covered by the caption no longer appears as the reply to your next Live request.</li><li>Other sound on the Mac is turned down less while Live is on.</li></ul>]]></description>
-      <description xml:lang="zh-Hans"><![CDATA[<ul><li>修复 Live 中被字幕挡住的旧回答，会当成下一句话的回复显示出来的问题。</li><li>开着 Live 时，电脑上其他声音被调低的幅度变小了。</li></ul>]]></description>
-      <enclosure url="https://github.com/zz-howard/zylos-desk/releases/download/v0.5.8/ZylosDesk-0.5.8-macos-arm64.zip" type="application/octet-stream" sparkle:edSignature="tXgtdP/uOhUIMQX8+AORSka84j+B9mLZ7hOHU1qbHspA1LrnrZRISSKa6pZpsvDPK9fgxpixYoIiWQ6aS8xfCg==" length="4712598"/>
+      <description xml:lang="en"><![CDATA[<ul><li>Live no longer turns other sound down when you use headphones.</li><li>Fixed Desk quitting when headphones are disconnected while Live is on.</li></ul>]]></description>
+      <description xml:lang="zh-Hans"><![CDATA[<ul><li>戴耳机开 Live 时，不再压低电脑上的其他声音。</li><li>修复开着 Live 时断开耳机，Desk 会闪退的问题。</li></ul>]]></description>
+      <enclosure url="https://github.com/zz-howard/zylos-desk/releases/download/v0.5.9/ZylosDesk-0.5.9-macos-arm64.zip" type="application/octet-stream" sparkle:edSignature="at4Q+Tiwy+UiXWKN6vdLgZQGKaFIrLcugw/QMduxxW6Z366X3ZGfXshHmPAmwsDzOafQH60etlJ2CdHOe7VYBg==" length="4735128"/>
     </item>
   </channel>
 </rss>
