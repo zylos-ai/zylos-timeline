@@ -2,5 +2,15 @@
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>Zylos Desk</title>
+    <item>
+      <title>0.5.10</title>
+      <pubDate>Sat, 02 Jan 2027 04:24:11 GMT</pubDate>
+      <sparkle:version>511</sparkle:version>
+      <sparkle:shortVersionString>0.5.10</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description xml:lang="en"><![CDATA[<ul><li>The settings window is regrouped, so related settings sit together and each choice says what it does.</li><li>macOS permissions are now in Control & Access. Settings opens there when one is missing.</li></ul>]]></description>
+      <description xml:lang="zh-Hans"><![CDATA[<ul><li>设置窗口重新分组，相关的设置放在一起，每种选择都有说明。</li><li>macOS 权限移到「操作与权限」。缺权限时，打开设置会直接到这一页。</li></ul>]]></description>
+      <enclosure url="https://github.com/zz-howard/zylos-desk/releases/download/v0.5.10/ZylosDesk-0.5.10-macos-arm64.zip" type="application/octet-stream" sparkle:edSignature="QltxLYn0dQqnUWfcZlqjOTnNUxVEOOvzlAwyUJKUwRjusOlBwbN+/Ej+mrJH3Y2jpiVUW7zprkYyyeMXvKEZAQ==" length="4742258"/>
+    </item>
   </channel>
 </rss>

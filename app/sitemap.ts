@@ -1,6 +1,7 @@
 import { MetadataRoute } from 'next';
 import { getContent } from '@/lib/posts';
 import catalog from '@/public/models.json';
+import { deskRelease } from '@/lib/desk-release';
 
 export const dynamic = 'force-static';
 
@@ -48,6 +49,18 @@ export default function sitemap(): MetadataRoute.Sitemap {
             lastModified: new Date(catalog.updatedAt),
             changeFrequency: 'weekly' as const,
             priority: 0.5,
+        },
+        {
+            path: '/apps',
+            lastModified: new Date(deskRelease.date),
+            changeFrequency: 'monthly' as const,
+            priority: 0.8,
+        },
+        {
+            path: '/desk',
+            lastModified: new Date(deskRelease.date),
+            changeFrequency: 'weekly' as const,
+            priority: 0.8,
         },
         {
             path: '/terms',

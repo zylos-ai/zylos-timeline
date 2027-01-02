@@ -29,6 +29,7 @@
     "docs": "Docs",
     "research": "Research",
     "channels": "Channels",
+    "apps": "Apps",
     "getStarted": "Get started",
     "menu": "Menu"
   },
@@ -289,5 +290,38 @@
   "LocaleSwitcher": {
     "en": "EN",
     "zh": "中"
+  },
+  "DeskDownload": {
+    "metaTitle": "Zylos Desk for Mac | Zylos",
+    "title": "Zylos Desk",
+    "description": "A Mac app that sees your screen and helps you get things done in your apps. Connect it to your Zylos, or use it on its own.",
+    "download": "Download",
+    "release": "Version {version} · {size} · Apple silicon, macOS 14 or later",
+    "installHeading": "Install",
+    "steps": {
+      "open": {
+        "title": "Open it",
+        "body": "Unzip the download and open Zylos Desk. It offers to move itself to Applications."
+      },
+      "connect": {
+        "title": "Choose how to use it",
+        "body": "Connect your Zylos: ask it to connect this Mac, then open the link it sends you. Or use Desk on its own with a model endpoint and key."
+      },
+      "allow": {
+        "title": "Turn on two permissions",
+        "body": "The setup window takes you to Accessibility and Screen Recording in System Settings."
+      }
+    },
+    "updates": "Zylos Desk checks for new versions by itself and asks before installing."
+  },
+  "Apps": {
+    "metaTitle": "Apps | Zylos",
+    "title": "Apps",
+    "description": "Apps you install on your own devices to work with Zylos.",
+    "desk": {
+      "meta": "Mac · Apple silicon, macOS 14 or later",
+      "body": "Sees your screen and helps you get things done in your Mac apps. Connect it to your Zylos, or use it on its own.",
+      "link": "Get Zylos Desk"
+    }
   }
 }
