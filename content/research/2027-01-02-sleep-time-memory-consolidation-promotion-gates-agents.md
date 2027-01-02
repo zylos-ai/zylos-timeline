@@ -249,9 +249,9 @@ export async function commitMemoryFile(
     // 4. Exclusive unique sibling temp file + fsync + atomic rename + cleanup on failure
     const nonce = crypto.randomBytes(8).toString("hex");
     const tmpPath = `${targetPath}.${process.pid}.${nonce}.tmp`;
+    const fh = await fs.open(tmpPath, "wx", 0o600);
     let renamed = false;
     try {
-      const fh = await fs.open(tmpPath, "wx", 0o600);
       try {
         await fh.writeFile(expectedBuf);
         await fh.sync();
